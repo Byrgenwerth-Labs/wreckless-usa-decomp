@@ -1,0 +1,14 @@
+{
+  "compilers": "~/ps2-compilers",
+  "cc": "ee-gcc2.9-991111b",
+  "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+  "cpp": "ee-gcc2.9-991111a/bin/ee-gcc",
+  "cflags": "-O0 -g -G8",
+  "asflags": "-g -G8",
+  "_optimised": "27 of the 43 files with functions. In the European build of July 2002 no file is, see NOTES.md, 'The July build'",
+  "optimised": "code/coll_cus.c code/spline.c code/overlays.c code/control.c code/filter.c code/coll_obj.c code/tyres.c code/camera.c code/replay.c code/draw.c code/car.c code/stealth.c code/ingame.c code/blur.c code/font.c code/over_2.c code/shadow.c code/yakuza.c code/pedest.c code/script.c code/veh.c code/haze.c code/car_def.c code/lens.c code/rockets.c code/effects.c code/driver.c",
+  "optflags": "-O2",
+  "_nosmall": "the optimised files were built with -G0 in place of -G8: none of them has an address relative to $gp; see NOTES.md, 'The compiler'",
+  "nosmall": "code/coll_cus.c code/spline.c code/overlays.c code/control.c code/filter.c code/coll_obj.c code/tyres.c code/camera.c code/replay.c code/draw.c code/car.c code/stealth.c code/ingame.c code/blur.c code/font.c code/over_2.c code/shadow.c code/yakuza.c code/pedest.c code/script.c code/veh.c code/haze.c code/car_def.c code/lens.c code/rockets.c code/effects.c code/driver.c",
+  "encoding": "cp932"
+}

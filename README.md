@@ -1,0 +1,94 @@
+# Wreckless: The Yakuza Missions decompilation (USA)
+
+A byte-matching decompilation of **Wreckless: The Yakuza Missions (USA)**, PlayStation 2, SLUS-20431, 9 September 2002. The executable has debug info in stabs, so types, names, source files and lines are the originals.
+
+The game's own code is 43 C files of Traveller's Tales. 16 of them were built unoptimised, 27 with `-O2`. Traveller's Tales' library nu2 has types and names only, and isn't part of this project.
+The same studio's [The Weakest Link](https://github.com/lemiur/weakest-link-europe-decomp), a year older, is decompiled as well. The two share a few functions and the library.
+
+**Progress: finished.** All 458 functions of the game's own code (598,008 bytes) compile to the original's bytes, with all constants and variables.
+
+NOTES.md says how the compiler was found, which odd forms the source has and why, and what isn't known.
+
+No executable, picture, sound or other file of the game is in this repository, and neither is a compiler. You need your own copy of the game. The texts that stand in its code are here, because the source doesn't match without them: names of files, cars and sounds, and messages for the developers.
+They belong to their owners. This is an unofficial project, not connected with the game's developers or publisher.
+
+## Setup
+
+1. Put the disc's `SLUS_204.31` in `orig/`. SHA-1: `f962cecb2a5a1b13059ec02f6e983cd5b008774e`. With the European `SLES_512.02` beside it (SHA-1 `3cd1b97fa6fa64688960ad7b6a91797075eb2c62`), `near` can compare the two; nothing else needs it.
+2. Get two compilers from the release "compilers" of [decompme/compilers](https://github.com/decompme/compilers) and unpack each into a folder of its own under `~/ps2-compilers` in WSL:
+
+   | Archive | Folder | |
+   |---|---|---|
+   | `ee-gcc2.9-991111.tar.gz` | `ee-gcc2.9-991111b` | SN Systems' GCC, for Windows: compiler and assembler |
+   | `ee-gcc2.9-991111a.tar.xz` | `ee-gcc2.9-991111a` | Sony's GCC, for Linux: only its preprocessor is used |
+
+   **Mind the first name.** The archive doesn't have the `b`, and it unpacks its `bin`, `ee` and `lib` without a folder around them. `ee-gcc2.9-991111.tar.xz` is another compiler, Sony's for Linux. For example: `mkdir -p ~/ps2-compilers/ee-gcc2.9-991111b && tar xf ee-gcc2.9-991111.tar.gz -C ~/ps2-compilers/ee-gcc2.9-991111b`.
+   Afterwards there must be `~/ps2-compilers/ee-gcc2.9-991111b/ee/bin/as.exe` and `~/ps2-compilers/ee-gcc2.9-991111a/bin/ee-gcc`.
+   For another place, change "compilers" in `config/toolchain.json`, or set `HH_COMPILERS` in both Windows and WSL. The scripts are written for Windows and run the compilers in WSL, which starts SN's Windows programs as they are; plain Linux isn't tested.
+3. `python tools/extract.py`, then `python tools/build.py --types`: all 3,126 layout checks must pass.
+4. Build the C tools with the host `gcc` in WSL: `wsl.exe -e make -C tools`. They go to `build/bin/`.
+5. `python tools/compare.py` must say `458 of 458 functions match` and end with exit code 0, and `wsl.exe -e build/bin/rules` must report 0 [match] findings.
+
+You need Python 3.9 or later. `pip install capstone` adds instruction text to the listings.
+
+## Working on a function
+
+```
+python tools/show.py HAZE_Update                        # prototype, locals, original source lines and instructions with names
+python tools/show.py haze.c                             # a file's variables and functions, in order
+python tools/compare.py                                 # the gate: build what changed and compare everything
+```
+
+The C tools run in WSL. From PowerShell or Git Bash, put `wsl.exe -e` in front:
+
+```
+build/bin/draft LOAD_Init                               # a first draft in C, for the 16 unoptimised files only; also FILE.c, or all -o DIR
+build/bin/match LOAD_Init                               # compile, compare, and show what differs by statement (-a: every instruction)
+build/bin/match code/haze.c                             # one line for each function in the file
+build/bin/near LOAD_Init                                # near-twins in this game, and in the releases of tools/near.conf
+build/bin/rules                                         # check src/ against the source rules (exit code 1: a [match] rule is broken)
+```
+
+- To try something, copy `src/` to another folder, for example `build/try`, change it there, and use `match -s build/try NAME`.
+- Below a MATCH, `structure:` means that the bytes are right but the original was written in another form. Most of these notes are about braces.
+- `DECLARE` lines are about variables: size, contents, static or not. `CONSTANTS` lines, only from `compare.py`, are about the constants of a file as a whole.
+- In a draft, `??` marks something it doesn't express. `bash tools/draft_measure.sh`, from Git Bash, drafts everything and prints the score: 98 of the 105 functions in the unoptimised files match untouched.
+- To use another source folder: `match -s DIR`; `HH_SRC` for `near` and `rules`; `HH_SRC` and `HH_BUILD` for `compare.py`. `HH_JOBS` is the number of files that are compiled at once.
+
+A function counts as matched when its length and every instruction are identical, every address points at the same function, variable or constant as in the original, and it declares
+the same static variables. It must also pass the [match] rules (`rules`); until then it is MATCH-PENDING.
+
+## Compiler
+
+| | |
+|---|---|
+| Compiler, assembler | SN Systems' `ee-gcc 2.9-ee-991111b/r4`, C, without any workaround |
+| Preprocessor | that of Sony's `ee-gcc 2.9-991111a` |
+| 16 files | `-O0 -g -G8`; assembler `-g -G8` |
+| 27 files: coll_cus, spline, overlays, control, filter, coll_obj, tyres, camera, replay, draw, car, stealth, ingame, blur, font, over_2, shadow, yakuza, pedest, script, veh, haze, car_def, lens, rockets, effects, driver | `-O2 -g -G0` ("optimised" and "nosmall" in `config/toolchain.json`) |
+
+NOTES.md, "The compiler", has the evidence.
+
+## Layout
+
+| Path | |
+|---|---|
+| `src/code/` | the decompiled C, in the original's folder |
+| `include/types.h`, `constants.h`, `functions.h`, `globals.h` | generated from the debug info; don't edit |
+| `include/library.h` | the library functions that the game calls, nu2's and Sony's, and our macros. Written by hand |
+| `config/` | the compiler settings, and generated lists of functions, variables and symbols |
+| `tools/` | extraction, build, comparison, drafts and the rule checker. `tools/game.h` and the top of `tools/stabs.py` have what is particular to this game |
+| `docs/idioms.md` | which C gives which instructions |
+| `NOTES.md`, `AGENTS.md` | what is known and what isn't; the source rules |
+
+## Is the comparison to be trusted?
+
+`build/bin/mutate` plants a mistake in the matching functions and compares again. Two rounds (`mutate -s src -n 2 -r 81`) planted 694 mistakes in the finished source (2026-12-25), and 689 of them compiled. 681 were noticed. Each of the other 8 was read, and none is a hole: they compile to the same code, and `rules` reports one of them. NOTES.md lists them.
+
+The self-tests of the tools are in [Hard Hitter Tennis](https://github.com/lemiur/hard-hitter-tennis-decomp), where the tools come from.
+
+## Not covered
+
+- The game was never run for this project. What the comments say about it comes from reading the code.
+- There is no link step: functions are compared one by one, and no complete executable is built.
+- nu2, Sony's libraries and the programs of the vector units are not covered.
