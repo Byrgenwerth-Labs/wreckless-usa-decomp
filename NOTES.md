@@ -63,7 +63,7 @@ The compiler leaves no record of a local that it got rid of, so 153 locals of th
 
 ## Other releases and games
 
-- **The European release** (SLES-51202, 11 September 2002) has the same 458 functions: 264 are identical apart from addresses, 154 are the same code with other names or constants, and 40 differ.
+- **The [European release](https://github.com/lemiur/wreckless-europe-decomp)** (SLES-51202, 11 September 2002) has the same 458 functions: 264 are identical apart from addresses, 154 are the same code with other names or constants, and 40 differ.
 - **[The Weakest Link](https://github.com/lemiur/weakest-link-europe-decomp)** (2001) is the same studio's. 23 functions have the same names there, besides main. Compared with July's unoptimised code, seven have the same instructions: SS_InitObject, SS_DrawObject_NoLight, SS_CreateMaterial, SS_NuRndrRect2di, FONT_WriteStringCol, FONT_WriteStringFlash
   and FONT_WriteStringNumberFlash. They are in extra.c and font.c there, in stealth.c and font.c here.
 - **The movie player** of Sony's samples, which The Weakest Link has, isn't in this game's code. SS_PlayMPEG calls nu2's.
@@ -104,7 +104,7 @@ Unoptimised files show in the prologue: `move $fp,$sp` in all 105 functions of 1
 
 ## Mistakes of the original
 
-They are kept, and 51 places are marked: `grep -rnw "BUG:" src`. Three that matter most:
+They are kept, and 53 places are marked: `grep -rnw "BUG:" src`. Three that matter most:
 
 - **NuGScnRead gets an end of the buffer that lies far behind the buffer** in several places, such as the 13,478,216 bytes of the missions' buffer for the menus' 7,107,200 (load.c), so a scene that is too large would be written over other data.
 - **INGAME_InGame** (ingame.c): a loop that starts 50 effects uses the counter of the loop over the cars around it. So the cars 1 to 50 are left out in that frame, and car 50 gets the pause before the next damage that is meant for the player's car.

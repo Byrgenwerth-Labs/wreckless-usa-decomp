@@ -3,7 +3,8 @@
 A byte-matching decompilation of **Wreckless: The Yakuza Missions (USA)**, PlayStation 2, SLUS-20431, 9 September 2002. The executable has debug info in stabs, so types, names, source files and lines are the originals.
 
 The game's own code is 43 C files of Traveller's Tales. 16 of them were built unoptimised, 27 with `-O2`. Traveller's Tales' library nu2 has types and names only, and isn't part of this project.
-The same studio's [The Weakest Link](https://github.com/lemiur/weakest-link-europe-decomp), a year older, is decompiled as well. The two share a few functions and the library.
+The [European release](https://github.com/lemiur/wreckless-europe-decomp), two days younger, is decompiled as well; its NOTES.md lists the differences.
+The same studio's [The Weakest Link](https://github.com/lemiur/weakest-link-europe-decomp), a year older, is too. The two share a few functions and the library.
 
 **Progress: finished.** All 458 functions of the game's own code (598,008 bytes) compile to the original's bytes, with all constants and variables.
 
@@ -35,7 +36,7 @@ You need Python 3.9 or later. `pip install capstone` adds instruction text to th
 
 ```
 python tools/show.py HAZE_Update                        # prototype, locals, original source lines and instructions with names
-python tools/show.py haze.c                             # a file's variables and functions, in order
+python tools/show.py code/haze.c                        # a file's variables and functions, in order
 python tools/compare.py                                 # the gate: build what changed and compare everything
 ```
 
