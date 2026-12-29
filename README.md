@@ -109,6 +109,21 @@ the same static variables. It must also pass the [match] rules (`rules`); until 
 
 </details>
 <details>
+<summary><b>What is missing</b></summary>
+
+The map and the figures count the code that this project decompiles: 598,008 of the 1,620,120 bytes of code in the executable (37%). The rest isn't here:
+
+| What | Functions | Bytes | |
+|---|---|---|---|
+| **The studio's own:** nu2, Traveller's Tales' library | 1967 | 766,072 | **not decompiled**; it has no types or lines of source in the debug info |
+| Libraries that come with the tools: Sony's, the C library, GCC's | 850 | 162,764 | part of every PS2 game |
+| Programs for the vector units |  | 86,496 | **not decompiled**; not C |
+| Without a name: the space between functions, and small pieces of the libraries |  | 6,780 |  |
+
+[`config/left_out.csv`](config/left_out.csv) names every function of it.
+
+</details>
+<details>
 <summary><b>Compiler</b></summary>
 
 | | |
