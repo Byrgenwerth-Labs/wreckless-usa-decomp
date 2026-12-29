@@ -97,9 +97,11 @@ enum {
     UNPACK_V4_8 = 0x0e,
     UNPACK_V4_5 = 0x0f
 };
-#define VT_OP(tag) (((tag) >> 24) & 0x7f)
+#define VT_OP(tag) (((tag) & 0x7f000000) >> 24)
+#define VT_UNPACK_FMT(tag) (((tag) & 0x0f000000) >> 24)
 #define VT_IMM(tag) ((tag) & 0xffff)
 #define VT_NUM(tag) (((tag) >> 16) & 0xff)
+#define VT_NUM_MASK 0x00ff0000
 #define VT_UNPACK_MASK 0x60000000
 #define VT_TOPS 0x8000
 #define VT_UNSIGNED 0x4000
@@ -114,4 +116,34 @@ enum {
 #define GIF_PRIM_SHIFT 47
 #define GIF_DESCRIPTOR_BITS 4
 #define GIF_DESCRIPTOR_MASK 0xf
+
+/* Our name for a DMA tag accessed as a struct or two 64-bit words. */
+typedef union {
+    sceDmaTag tag;
+    u_long qw[2];
+} NuDmaTag64;
+
+/* Our macros for EE DMA special-register accesses: form the full register
+ * address in a register, keep DMA register operations ordered via sceDmaChan,
+ * and omit the memory clobber so epilogue stack restores and address loads
+ * schedule across them as in the original. */
+#define READ_DMA_REG(addr) ({ int data; \
+    asm("lw %0,0(%1)" : "=r"(data) : "r"(addr), "m"(*(sceDmaChan *)(addr))); data; })
+#define WRITE_DMA_REG(addr,val) \
+    asm("sw %z1,0(%2)" : "=m"(*(sceDmaChan *)(addr)) : "rJ"(val), "r"(addr))
+
+/* Our name for the low 64-bit control word of sceGifTag. */
+typedef union {
+    struct {
+        unsigned long NLOOP : 15;
+        unsigned long EOP : 1;
+        unsigned long pad16 : 16;
+        unsigned long id : 14;
+        unsigned long PRE : 1;
+        unsigned long PRIM : 11;
+        unsigned long FLG : 2;
+        unsigned long NREG : 4;
+    } fields;
+    u_long bits;
+} NuGifTagWord;
 #endif

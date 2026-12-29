@@ -44,6 +44,9 @@ extern sceDmaTag *vu1_last_write, *vu1_prev_write, *gs_last_write, *gs_prev_writ
 #define READ_REG(addr) ({ int data; \
     asm("lw %0,0(%1)" : "=&r"(data) : "r"(addr), "m"(*(int *)(addr)) : "memory"); data; })
 #define WRITE_REG(addr,val) asm("sw %z0,0(%1)" : : "rJ"(val), "r"(addr) : "memory")
+/* EE special-register store for timer registers, allowing non-memory loads to schedule across it. */
+#define WRITE_TIMER_REG(addr,val) \
+    asm("sw %z1,0(%2)" : "=m"(*(int *)(addr)) : "rJ"(val), "r"(addr) : "memory")
 #define D_IRQ_VIF0 1
 #define D_IRQ_VIF1 2
 #define D_IRQ_GIF 4

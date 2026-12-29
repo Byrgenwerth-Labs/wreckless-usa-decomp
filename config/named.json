@@ -160,5 +160,90 @@
       "named/nu2/include/07",
       "include"
     ]
+  },
+  {
+    "files": [
+      "named/nu2/nu2.ps2/gamelib/terrain.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111b/lib/gcc-lib/ee/2.9-ee-991111/cc1.exe",
+    "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+    "cflags": "-O3 -G0",
+    "include": [
+      "named/nu2/include/08",
+      "include"
+    ]
+  },
+  {
+    "files": [
+      "named/nu2/nu2.ps2/gamelib/debris.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111b/lib/gcc-lib/ee/2.9-ee-991111/cc1.exe",
+    "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+    "cflags": "-O3 -G0",
+    "include": [
+      "named/nu2/include/09",
+      "include"
+    ]
+  },
+  {
+    "files": [
+      "named/nu2/nu2.ps2/gamelib/edbits.c",
+      "named/nu2/nu2.ps2/gamelib/edfile.c",
+      "named/nu2/nu2.ps2/gamelib/edptl.c",
+      "named/nu2/nu2.ps2/gamelib/glutils.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111b/lib/gcc-lib/ee/2.9-ee-991111/cc1.exe",
+    "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+    "cflags": "-O3 -G0",
+    "include": [
+      "named/nu2/include/10",
+      "include"
+    ]
+  },
+  {
+    "files": [
+      "named/nu2/nu2.ps2/edtools/edcam.c",
+      "named/nu2/nu2.ps2/edtools/edmain.c",
+      "named/nu2/nu2.ps2/edtools/edui.c",
+      "named/nu2/nu2.ps2/gamelib/nurain.c",
+      "named/nu2/nu2.ps2/gamelib/randtab.c",
+      "named/nu2/nu2.ps2/gamelib/saveload.c",
+      "named/nu2/nu2.ps2/nucore/nufpar.c",
+      "named/nu2/nu2.ps2/numath/nuvec4.c",
+      "named/nu2/nu2.ps2/nusound/nusound.c",
+      "named/nu2/unnamed/24546c.c",
+      "named/nu2/unnamed/245994.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111b/lib/gcc-lib/ee/2.9-ee-991111/cc1.exe",
+    "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+    "cflags": "-O3 -G0",
+    "include": [
+      "named/nu2/include/11",
+      "include"
+    ]
+  },
+  {
+    "files": [
+      "named/nu2/nu2.ps2/mp2play/mp2audec.c",
+      "named/nu2/nu2.ps2/mp2play/mp2disp.c",
+      "named/nu2/nu2.ps2/mp2play/mp2play.c",
+      "named/nu2/nu2.ps2/mp2play/mp2vidio.c",
+      "named/nu2/nu2.ps2/nu3d/nuportal.c",
+      "named/nu2/nu2.ps2/nu3d/nuscene.c",
+      "named/nu2/nu2.ps2/nups2/ps2mc.c",
+      "named/nu2/unnamed/246238.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111b/lib/gcc-lib/ee/2.9-ee-991111/cc1.exe",
+    "as": "ee-gcc2.9-991111b/ee/bin/as.exe",
+    "cflags": "-O3 -G0",
+    "include": [
+      "named/nu2/include/12",
+      "include"
+    ]
   }
 ]

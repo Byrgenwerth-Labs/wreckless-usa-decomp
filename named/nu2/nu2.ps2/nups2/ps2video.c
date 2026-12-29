@@ -62,13 +62,23 @@ void tbsetDestroy(NuTimeBars *bars)
     NuMemFreeFn(bars, VIDEO_FILE, 555);
 }
 
+/* Inline helper matching tbslotReset (defined below in address order). */
+static inline void tbslotResetInline(NuTimeBars *bars, int slot)
+{
+    if (!bars)
+        bars = sys_tb;
+    slot &= TB_SLOTS - 1;
+    bars->last[slot] ^= 1;
+    bars->value[slot][!bars->last[slot]] = 0;
+}
+
 /* Plot the last samples, peak values and labels for the sixteen timers. */
 void tbRender(NuTimeBars *bars)
 {
     NUVTX_TLTC1 quad[4];
-    int reset = 1;
     int i, x, y, value;
-    float scale;
+    int reset = 1;
+    float scale, top, rez_h;
 
     if (!bars) {
         reset = 0;
@@ -76,13 +86,14 @@ void tbRender(NuTimeBars *bars)
     }
     if (system_font)
         NuFntSet(system_font);
+    top = BAR_TOP;
     scale = 1.0f / PS2_REZ_H;
     for (i = 0; i < TB_SLOTS; i++) {
         if (bars->value[i][bars->last[i]]) {
             if (bars->peak[i] < bars->value[i][bars->last[i]])
                 bars->peak[i] = bars->value[i][bars->last[i]];
             quad[0].pnt.x = (i + 1) * BAR_WIDTH * 3.0f;
-            quad[0].pnt.y = BAR_TOP;
+            quad[0].pnt.y = top;
             quad[0].pnt.z = 0;
             quad[0].rhw = 1.0f;
             quad[0].diffuse = bars->colour[i];
@@ -90,11 +101,13 @@ void tbRender(NuTimeBars *bars)
             quad[3].pnt.x = quad[1].pnt.x += BAR_WIDTH;
             quad[3].pnt.y = quad[2].pnt.y += bars->value[i][bars->last[i]] * scale;
             NuRndrQuad2d(quad, NULL);
+            rez_h = PS2_REZ_H;
             if (system_font) {
                 value = bars->value[i][bars->last[i]];
                 x = BAR_X(i);
                 if (value) {
-                    y = ((int)(PS2_REZ_H * BAR_TOP) << 4) + NuFntHeight * 3;
+                    y = ((int)(rez_h * BAR_TOP) << 4) + NuFntHeight * 4;
+                    y -= NuFntHeight;
                     NuFntPrintEx(x, y, FONT_CENTRE, "%d", value % 10);
                     value /= 10;
                     y -= NuFntHeight;
@@ -103,16 +116,20 @@ void tbRender(NuTimeBars *bars)
                     y -= NuFntHeight;
                     NuFntPrintEx(x, y, FONT_CENTRE, "%d", value % 10);
                 }
-                if (bars->peak[i])
-                    NuFntPrintEx(BAR_X(i), (PS2_REZ_H << 4) - 2 * NuFntHeight + NuFntBase,
+                if (bars->peak[i]) {
+                    y = (PS2_REZ_H << 4) - 2 * NuFntHeight;
+                    NuFntPrintEx(BAR_X(i), y + NuFntBase,
                                  FONT_CENTRE, "%d", bars->peak[i]);
-                if (bars->label[i])
-                    NuFntPrintEx(BAR_X(i), (PS2_REZ_H << 4) - NuFntHeight + NuFntBase,
+                }
+                if (bars->label[i]) {
+                    y = (PS2_REZ_H << 4) - NuFntHeight;
+                    NuFntPrintEx(BAR_X(i), y + NuFntBase,
                                  FONT_CENTRE, bars->label[i]);
+                }
             }
         }
         if (reset)
-            tbslotReset(bars, i);
+            tbslotResetInline(bars, i);
         if (tb_peak_reset)
             bars->peak[i] = 0;
     }
@@ -250,34 +267,38 @@ int idmacGs(int channel)
 {
     sceDmaTag **address;
     sceDmaTag *tag;
-    int mark, id;
+    int mark, id, countdown;
 
     if (channel == DMAC_GIF) {
         address = (sceDmaTag **)(READ_REG(D_MADR(DMA_GIF)) & DMA_NO_SPR);
-        mark = (READ_REG(DMA_GIF) >> 16) & 0xff;
-        id = (READ_REG(DMA_GIF) >> 28) & 7;
+        mark = ((u_int)READ_REG(DMA_GIF) >> 16) & 0xff;
+        id = ((u_int)READ_REG(DMA_GIF) >> 28) & 7;
         if (id == TAG_END)
             gs_dma_status = 0;
         if (mark == DMA_MARK_FINISH) {
             ch2_ends++;
             if (channel1_waiting) {
-                WRITE_REG(DMAC_ENABLEW, DMAC_SUSPEND);
+                u_int *enablew = (u_int *)DMAC_ENABLEW;
+                u_int *vif1 = (u_int *)DMA_VIF1;
+                WRITE_REG(enablew, DMAC_SUSPEND);
                 *(int *)DMA_GIF |= DMA_BUSY;
-                WRITE_REG(DMA_VIF1, READ_REG(DMA_VIF1) | DMA_BUSY);
-                WRITE_REG(DMAC_ENABLEW, 0);
+                WRITE_REG(vif1, READ_REG(vif1) | DMA_BUSY);
+                WRITE_REG(enablew, 0);
                 channel1_waiting = 0;
             } else {
                 if (nutex_use_path3) {
                     tag = (sceDmaTag *)((u_int)*address | NU_UNCACHED);
                     tag->id &= ~DMA_IRQ;
                 }
-                if (gs_dma_countdown) {
+                countdown = gs_dma_countdown;
+                if (countdown) {
                     if (gs_dma_status) {
-                        WRITE_REG(DMAC_ENABLEW, DMAC_SUSPEND);
+                        u_int *enablew = (u_int *)DMAC_ENABLEW;
+                        WRITE_REG(enablew, DMAC_SUSPEND);
                         *(int *)DMA_GIF |= DMA_BUSY;
-                        WRITE_REG(DMAC_ENABLEW, 0);
+                        WRITE_REG(enablew, 0);
                     }
-                    gs_dma_countdown--;
+                    gs_dma_countdown = countdown - 1;
                 } else {
                     channel2_waiting = 1;
                     gs_dma_countdown = gs_dma_countdownval;
@@ -289,6 +310,21 @@ int idmacGs(int channel)
     return 1;
 }
 
+/* Inline helper matching tbslotEndFn (defined below in address order). */
+static inline int tbslotEndInline(NuTimeBars *bars, int slot)
+{
+    u_int ticks;
+    u_int wrap;
+    if (!bars)
+        bars = sys_tb;
+    slot &= TB_SLOTS - 1;
+    ticks = READ_REG(T1_COUNT) - bars->start[slot];
+    wrap = ticks > TIMER_MASK;
+    ticks += wrap * TIMER_MASK;
+    bars->value[slot][1 - bars->last[slot]] += ticks;
+    return bars->value[slot][1 - bars->last[slot]];
+}
+
 /* Synchronise VIF1 and GIF via the EE DMA registers and stop the VU timer. */
 int idmacVif1(int channel)
 {
@@ -297,26 +333,30 @@ int idmacVif1(int channel)
 
     if (channel == DMAC_VIF1) {
         end = (sceDmaTag *)((READ_REG(D_MADR(DMA_VIF1)) & DMA_NO_SPR) | NU_UNCACHED);
-        mark = (READ_REG(DMA_VIF1) >> 16) & 0xff;
+        mark = ((u_int)READ_REG(DMA_VIF1) >> 16) & 0xff;
         if (mark == DMA_MARK_WAIT) {
             ch1_waits++;
             if (end[-1].id & DMA_IRQ)
                 channel1_waiting = 1;
             else {
-                WRITE_REG(DMAC_ENABLEW, DMAC_SUSPEND);
+                u_int *enablew = (u_int *)DMAC_ENABLEW;
+                WRITE_REG(enablew, DMAC_SUSPEND);
                 *(int *)DMA_VIF1 |= DMA_BUSY;
-                WRITE_REG(DMAC_ENABLEW, 0);
+                WRITE_REG(enablew, 0);
             }
             if (channel2_waiting) {
-                WRITE_REG(DMAC_ENABLEW, DMAC_SUSPEND);
-                WRITE_REG(DMA_GIF, READ_REG(DMA_GIF) | DMA_BUSY);
-                WRITE_REG(DMAC_ENABLEW, 0);
+                u_int *enablew = (u_int *)DMAC_ENABLEW;
+                u_int *gif = (u_int *)DMA_GIF;
+                WRITE_REG(enablew, DMAC_SUSPEND);
+                WRITE_REG(gif, READ_REG(gif) | DMA_BUSY);
+                WRITE_REG(enablew, 0);
                 channel2_waiting = 0;
             }
         } else {
-            tbslotEndFn(NULL, TB_VU1);
+            tbslotEndInline(NULL, TB_VU1);
             vu1_dma_status = 0;
         }
+        return 1;
     }
     return 1;
 }
@@ -325,7 +365,7 @@ int idmacVif1(int channel)
 void NuPs2FlushVRam(int r, int g, int b)
 {
     sceDmaTag list[16] __attribute__((aligned(16)));
-    u_long *p;
+    u_long *p, rgbaq;
 
     p = (u_long *)vpDmaTag_EndEx(list, 0, 0);
     p = gsBeginGifPacket(p, 0, 1, 0, 0, GIF_PACKED, 1, GIF_AD);
@@ -341,7 +381,9 @@ void NuPs2FlushVRam(int r, int g, int b)
     *p++ = GS_TEST_1;
     *p++ = GS_SPRITE;
     *p++ = GS_PRIM;
-    *p++ = 0x3f80000000000000UL | (u_long)r | ((u_long)g << 8) | ((u_long)b << 16);
+    rgbaq = (u_long)r | 0x3f80000000000000UL;
+    rgbaq |= ((u_long)b << 16) | ((u_long)g << 8);
+    *p++ = rgbaq;
     *p++ = GS_RGBAQ;
     *p++ = 0;
     *p++ = GS_XYZF2;
@@ -387,19 +429,19 @@ void NuPs2InitVideo(int w, int h, int psm, int zpsm, int mode)
     case VIDEO_PAL_FRAME:
         ps2_video_size = PAL_LINES;
         nuvideo_global_framerate = PAL_RATE;
-        nuvideo_progressive_scan = 1;
         interlace = 1;
         field = 0;
         mode = VIDEO_PAL;
+        nuvideo_progressive_scan = 1;
         h *= 2;
         break;
     case VIDEO_NTSC_FRAME:
         ps2_video_size = NTSC_LINES;
         nuvideo_global_framerate = NTSC_RATE;
-        nuvideo_progressive_scan = 1;
         interlace = 1;
         field = 0;
         mode = VIDEO_NTSC;
+        nuvideo_progressive_scan = 1;
         h *= 2;
         break;
     case VIDEO_PAL_FIELD:
@@ -419,9 +461,10 @@ void NuPs2InitVideo(int w, int h, int psm, int zpsm, int mode)
         mode = VIDEO_NTSC;
         break;
     }
-    PS2_VCNTR_X = PS2_VCNTR_Y = GS_CENTRE;
-    PS2_REZ_W = w;
+    PS2_VCNTR_X = GS_CENTRE;
+    PS2_VCNTR_Y = GS_CENTRE;
     PS2_REZ_H = h;
+    PS2_REZ_W = w;
     sceGsResetGraph(0, interlace, mode, field);
     sceGsSetDefDBuffDc(&ps2video_display_cfg, psm, w, h, GS_GREATER, zpsm, 0);
     odev = !sceGsSyncV(0);
@@ -443,28 +486,6 @@ void NuPs2InitVideo(int w, int h, int psm, int zpsm, int mode)
     WRITE_REG(GIF_MODE, GIF_IMT);
 }
 
-/* Read a field line into RGBA storage and write gamma-corrected BGR pixels. */
-static inline void WriteBitmapLine(NUFILE file, sceGsStoreImage *image, u_char *pixels,
-                                   u_char *line, int y, int page)
-{
-    int x;
-    u_char *dest = line;
-
-    sceGsSetDefStoreImage(image, page, PS2_REZ_W / GS_PAGE_W, GS_PSMCT32, 0, y, PS2_REZ_W, 1);
-    FlushCache(WRITEBACK_DCACHE);
-    sceGsExecStoreImage(image, pixels);
-    sceGsSyncPath(0, 0);
-    for (x = 0; x < PS2_REZ_W; x++) {
-        GammaCorrect(pixels);
-        dest[0] = pixels[2];
-        dest[1] = pixels[1];
-        dest[2] = pixels[0];
-        pixels += 4;
-        dest += PIXEL_BYTES;
-    }
-    NuFileWrite(file, line, PS2_REZ_W * PIXEL_BYTES);
-}
-
 /* Save a bitmap, optionally interleaving the two display fields. */
 void NuPs2VideoScreenDump(char *base, int both, int number, float gamma)
 {
@@ -475,32 +496,38 @@ void NuPs2VideoScreenDump(char *base, int both, int number, float gamma)
     char name[256];
     u_char line[PS2_REZ_W * PIXEL_BYTES];
     NUFILE file;
-    int first, y;
+    int first, x, y;
+    u_char *src;
 
     GenerateGammaTable(gamma);
     if (number >= 0)
         sprintf(name, "%s%d.bmp", base, number);
     else {
         sprintf(name, "%s.bmp", base);
-        number = 0;
-        while (NuFileSize(name) > 0)
-            sprintf(name, "%s%03d.bmp", base, number++);
+        for (number = 0; ; number++) {
+            if (NuFileSize(name) <= 0)
+                break;
+            sprintf(name, "%s%03d.bmp", base, number);
+        }
     }
     header.signature = BMP_SIGNATURE;
-    header.size = sizeof(header) + sizeof(info) + PS2_REZ_W * PS2_REZ_H * PIXEL_BYTES;
-    header.reserved1 = header.reserved2 = 0;
-    header.offset = sizeof(header) + sizeof(info);
+    header.size = (sizeof(header) - sizeof(header.pad)) + sizeof(info)
+                + PS2_REZ_W * PS2_REZ_H * PIXEL_BYTES;
+    header.reserved1 = 0;
+    header.reserved2 = 0;
+    header.offset = (sizeof(header) - sizeof(header.pad)) + sizeof(info);
     info.size = sizeof(info);
     info.width = PS2_REZ_W;
     info.height = PS2_REZ_H * (both + 1);
     info.planes = 1;
     info.bits = PIXEL_BYTES * 8;
     info.compression = 0;
-    info.imageSize = PS2_REZ_W * PS2_REZ_H * (both + 1) * PIXEL_BYTES;
+    info.imageSize = (both + 1) * (PS2_REZ_W * PS2_REZ_H * PIXEL_BYTES);
     info.xResolution = info.yResolution = 1;
-    info.colours = info.important = 0;
+    info.colours = 0;
+    info.important = 0;
     file = NuFileOpen(name, NUFILE_WRITE);
-    NuFileWrite(file, &header, sizeof(header));
+    NuFileWrite(file, &header.signature, sizeof(header) - sizeof(header.pad));
     NuFileWrite(file, &info, sizeof(info));
     pixels[0] = NuMemAllocFn(PS2_REZ_W * 4, VIDEO_FILE, 1996);
     pixels[1] = NuMemAllocFn(PS2_REZ_W * 4, VIDEO_FILE, 1997);
@@ -510,9 +537,36 @@ void NuPs2VideoScreenDump(char *base, int both, int number, float gamma)
     y = PS2_REZ_H;
     do {
         y--;
-        if (both)
-            WriteBitmapLine(file, &image, pixels[1], line, y, first ? GS_IMAGE_BLOCKS : 0);
-        WriteBitmapLine(file, &image, pixels[0], line, y, first ? 0 : GS_IMAGE_BLOCKS);
+        if (both) {
+            sceGsSetDefStoreImage(&image, !first ? 0 : GS_IMAGE_BLOCKS, PS2_REZ_W / GS_PAGE_W,
+                                  GS_PSMCT32, 0, y, PS2_REZ_W, 1);
+            FlushCache(WRITEBACK_DCACHE);
+            sceGsExecStoreImage(&image, pixels[1]);
+            sceGsSyncPath(0, 0);
+            src = pixels[1];
+            for (x = 0; x < PS2_REZ_W; x++) {
+                GammaCorrect(src);
+                line[x * PIXEL_BYTES] = src[2];
+                line[x * PIXEL_BYTES + 1] = src[1];
+                line[x * PIXEL_BYTES + 2] = src[0];
+                src += 4;
+            }
+            NuFileWrite(file, line, PS2_REZ_W * PIXEL_BYTES);
+        }
+        sceGsSetDefStoreImage(&image, first ? 0 : GS_IMAGE_BLOCKS, PS2_REZ_W / GS_PAGE_W,
+                              GS_PSMCT32, 0, y, PS2_REZ_W, 1);
+        FlushCache(WRITEBACK_DCACHE);
+        sceGsExecStoreImage(&image, pixels[0]);
+        sceGsSyncPath(0, 0);
+        src = pixels[0];
+        for (x = 0; x < PS2_REZ_W; x++) {
+            GammaCorrect(src);
+            line[x * PIXEL_BYTES] = src[2];
+            line[x * PIXEL_BYTES + 1] = src[1];
+            line[x * PIXEL_BYTES + 2] = src[0];
+            src += 4;
+        }
+        NuFileWrite(file, line, PS2_REZ_W * PIXEL_BYTES);
     } while (y);
     NuMemFreeFn(pixels[0], VIDEO_FILE, 2054);
     NuMemFreeFn(pixels[1], VIDEO_FILE, 2055);
@@ -544,6 +598,29 @@ u_char *NuPs2GrabScreen(u_char *buffer, int front, int x, int y, int width, int 
     return pixels;
 }
 
+/* Inline helper matching StartChunk (defined below in address order). */
+static inline int StartChunkInline(NUFILE file, char *id, char *type)
+{
+    int length = 0;
+    NuFileWrite(file, id, AVI_FOURCC);
+    chunkstarts[numchunks++] = NuFilePos(file);
+    NuFileWrite(file, &length, sizeof(length));
+    if (type)
+        NuFileWrite(file, type, AVI_FOURCC);
+    return numchunks - 1;
+}
+
+/* Inline helper matching EndChunk (defined below in address order). */
+static inline void EndChunkInline(NUFILE file)
+{
+    int start = chunkstarts[--numchunks];
+    int end = NuFilePos(file);
+    int length = end - start - sizeof(length);
+    NuFileSeek(file, start, NUFILE_SEEK_START);
+    NuFileWrite(file, &length, sizeof(length));
+    NuFileSeek(file, end, NUFILE_SEEK_START);
+}
+
 /* Reserve AVI headers, start the movie list and clear the frame borders. */
 int ScreenDumpAviBegin(char *name, int width, int height, int rate, int scale, float gamma)
 {
@@ -552,106 +629,124 @@ int ScreenDumpAviBegin(char *name, int width, int height, int rate, int scale, f
     NuBitmapInfo info;
     char dir[256];
     NUFILE file;
-    int y, pos;
+    int y, pos, frame_bytes;
     u_char *p;
 
     if (avi_fh) {
-        NuDebugMsgProlog(VIDEO_FILE, 2247)("Cannot open new avi,already writing an AVI file");
+        NuDebugMsgProlog(VIDEO_FILE, 2247)("Cannot open new avi, already writing an AVI file");
         return 0;
     }
     avi_framerate = rate;
     avi_framescale = scale;
     AVI_REZ_W = width;
     AVI_REZ_H = height;
-    max_avi_frame_cnt = AVI_DATA_LIMIT / AVI_FRAME_BYTES;
+    frame_bytes = AVI_FRAME_BYTES;
+    max_avi_frame_cnt = AVI_DATA_LIMIT / frame_bytes;
+    avi_buff[0] = AVI_DATA + frame_bytes;
+    avi_buff[1] = avi_buff[0] + PS2_REZ_W * PS2_REZ_H * PIXEL_BYTES;
     avi_frame_cnt = 0;
     avi_frame = 0;
     numchunks = 0;
     avi_output = AVI_DATA;
-    avi_buff[0] = avi_output + AVI_FRAME_BYTES;
-    avi_buff[1] = avi_buff[0] + PS2_REZ_W * PS2_REZ_H * PIXEL_BYTES;
     NuFileGetCurrentDirectory(dir);
     NuFileSetCurrentDirectory("");
     avi_fh = file = NuFileOpen(name, NUFILE_WRITE);
     NuFileSetCurrentDirectory(dir);
-    if (!file)
-        return 0;
-    avi_gamma_table = GenerateGammaTable(gamma);
-    frame_idx = NuMemAllocFn(AVI_INDEX_COUNT * sizeof(int), VIDEO_FILE, 2273);
+    if (file) {
+        avi_gamma_table = GenerateGammaTable(gamma);
+        frame_idx = NuMemAllocFn(AVI_INDEX_COUNT * sizeof(int), VIDEO_FILE, 2273);
 
-    StartChunk(file, "RIFF", "AVI ");
-    StartChunk(file, "LIST", "hdrl");
-    StartChunk(file, "avih", NULL);
-    mainheader_offset = NuFilePos(file);
-    NuFileWrite(file, &main, sizeof(main));
-    EndChunk(file);
-    StartChunk(file, "LIST", "strl");
-    StartChunk(file, "strh", NULL);
-    streamheader_offset = NuFilePos(file);
-    NuFileWrite(file, &stream, sizeof(stream));
-    EndChunk(file);
-    StartChunk(file, "strf", NULL);
-    info.size = sizeof(info);
-    info.width = AVI_REZ_W;
-    info.height = AVI_REZ_H;
-    info.planes = 1;
-    info.bits = PIXEL_BYTES * 8;
-    info.compression = 0;
-    info.imageSize = AVI_FRAME_BYTES;
-    info.xResolution = info.yResolution = 1;
-    info.colours = info.important = 0;
-    NuFileWrite(file, &info, sizeof(info));
-    EndChunk(file);
-    EndChunk(file);
-    EndChunk(file);
-    StartChunk(file, "JUNK", NULL);
-    pos = NuFilePos(file);
-    if (pos < AVI_MOVI_POS)
-        NuFileWrite(file, frame_idx, AVI_MOVI_POS - pos);
-    EndChunk(file);
-    StartChunk(file, "LIST", "movi");
+        StartChunkInline(file, "RIFF", "AVI ");
+        StartChunkInline(file, "LIST", "hdrl");
+        StartChunkInline(file, "avih", NULL);
+        mainheader_offset = NuFilePos(file);
+        NuFileWrite(file, &main, sizeof(main));
+        EndChunkInline(file);
+        StartChunkInline(file, "LIST", "strl");
+        StartChunkInline(file, "strh", NULL);
+        streamheader_offset = NuFilePos(file);
+        NuFileWrite(file, &stream, sizeof(stream));
+        EndChunkInline(file);
+        StartChunkInline(file, "strf", NULL);
+        info.size = sizeof(info);
+        info.width = AVI_REZ_W;
+        info.height = AVI_REZ_H;
+        info.planes = 1;
+        info.bits = PIXEL_BYTES * 8;
+        info.compression = 0;
+        info.imageSize = AVI_FRAME_BYTES;
+        info.xResolution = info.yResolution = 1;
+        info.colours = 0;
+        info.important = 0;
+        NuFileWrite(file, &info, sizeof(info));
+        EndChunkInline(file);
+        EndChunkInline(file);
+        EndChunkInline(file);
+        StartChunkInline(file, "JUNK", NULL);
+        pos = NuFilePos(file);
+        if (pos < AVI_MOVI_POS)
+            NuFileWrite(file, frame_idx, AVI_MOVI_POS - pos);
+        EndChunkInline(file);
+        StartChunkInline(file, "LIST", "movi");
 
-    avi_x_fill_left = AVI_REZ_W - PS2_REZ_W;
-    if (avi_x_fill_left & 1) {
-        avi_x_fill_left >>= 1;
-        avi_x_fill_right = avi_x_fill_left + 1;
-    } else
-        avi_x_fill_right = avi_x_fill_left >>= 1;
-    avi_y_fill_top = AVI_REZ_H - PS2_REZ_H * 2;
-    if (avi_y_fill_top & 1) {
-        avi_y_fill_top >>= 1;
-        avi_y_fill_bot = avi_y_fill_top + 1;
-    } else
-        avi_y_fill_bot = avi_y_fill_top >>= 1;
+        avi_x_fill_left = AVI_REZ_W - PS2_REZ_W;
+        if (avi_x_fill_left & 1) {
+            avi_x_fill_left >>= 1;
+            avi_x_fill_right = avi_x_fill_left + 1;
+        } else
+            avi_x_fill_left = avi_x_fill_right = avi_x_fill_left >> 1;
+        avi_y_fill_top = AVI_REZ_H - PS2_REZ_H * 2;
+        if (avi_y_fill_top & 1) {
+            avi_y_fill_top >>= 1;
+            avi_y_fill_bot = avi_y_fill_top + 1;
+        } else
+            avi_y_fill_top = avi_y_fill_bot = avi_y_fill_top >> 1;
 
-    p = avi_output;
-    if (avi_y_fill_top) {
-        memset(p, 0, AVI_REZ_W * avi_y_fill_top * PIXEL_BYTES);
-        p += AVI_REZ_W * avi_y_fill_top * PIXEL_BYTES;
+        p = avi_output;
+        if (avi_y_fill_top) {
+            memset(p, 0, AVI_REZ_W * avi_y_fill_top * PIXEL_BYTES);
+            p += AVI_REZ_W * avi_y_fill_top * PIXEL_BYTES;
+        }
+        for (y = PS2_REZ_H - 1; y >= 0; y--) {
+            if (avi_x_fill_left) {
+                memset(p, 0, avi_x_fill_left * PIXEL_BYTES);
+                p += avi_x_fill_left * PIXEL_BYTES;
+            }
+            p += PS2_REZ_W * PIXEL_BYTES;
+            if (avi_x_fill_right) {
+                memset(p, 0, avi_x_fill_right * PIXEL_BYTES);
+                p += avi_x_fill_right * PIXEL_BYTES;
+            }
+            if (avi_x_fill_left) {
+                memset(p, 0, avi_x_fill_left * PIXEL_BYTES);
+                p += avi_x_fill_left * PIXEL_BYTES;
+            }
+            p += PS2_REZ_W * PIXEL_BYTES;
+            if (avi_x_fill_right) {
+                memset(p, 0, avi_x_fill_right * PIXEL_BYTES);
+                p += avi_x_fill_right * PIXEL_BYTES;
+            }
+        }
+        if (avi_y_fill_bot)
+            memset(p, 0, AVI_REZ_W * avi_y_fill_bot * PIXEL_BYTES);
+        return 1;
     }
-    for (y = PS2_REZ_H - 1; y >= 0; y--) {
-        if (avi_x_fill_left) {
-            memset(p, 0, avi_x_fill_left * PIXEL_BYTES);
-            p += avi_x_fill_left * PIXEL_BYTES;
-        }
-        p += PS2_REZ_W * PIXEL_BYTES;
-        if (avi_x_fill_right) {
-            memset(p, 0, avi_x_fill_right * PIXEL_BYTES);
-            p += avi_x_fill_right * PIXEL_BYTES;
-        }
-        if (avi_x_fill_left) {
-            memset(p, 0, avi_x_fill_left * PIXEL_BYTES);
-            p += avi_x_fill_left * PIXEL_BYTES;
-        }
-        p += PS2_REZ_W * PIXEL_BYTES;
-        if (avi_x_fill_right) {
-            memset(p, 0, avi_x_fill_right * PIXEL_BYTES);
-            p += avi_x_fill_right * PIXEL_BYTES;
-        }
+    return 0;
+}
+
+/* Inline helper matching StartChunkLength (defined below in address order). */
+static inline int StartChunkLengthInline(NUFILE file, char *id, char *type, int length)
+{
+    NuChunkHeader header;
+    int size = AVI_FOURCC + sizeof(length);
+    memcpy(header.id, id, AVI_FOURCC);
+    header.length = length;
+    if (type) {
+        memcpy(header.type, type, AVI_FOURCC);
+        size += AVI_FOURCC;
     }
-    if (avi_y_fill_bot)
-        memset(p, 0, AVI_REZ_W * avi_y_fill_bot * PIXEL_BYTES);
-    return 1;
+    NuFileWrite(file, &header, size);
+    return numchunks;
 }
 
 /* Convert a packed RGB scanline to gamma-corrected AVI byte order. */
@@ -677,7 +772,7 @@ int ScreenDumpAviFrame(void)
         frame_idx[avi_frame_cnt] = NuFilePos(avi_fh) - chunkstarts[numchunks - 1] - sizeof(int);
         NuPs2GrabScreen(avi_buff[avi_frame], 0, 0, 0, PS2_REZ_W, PS2_REZ_H);
         if (avi_frame == 0) {
-            StartChunkLength(avi_fh, "00db", NULL, AVI_FRAME_BYTES);
+            StartChunkLengthInline(avi_fh, "00db", NULL, AVI_FRAME_BYTES);
             p = avi_output;
             if (avi_y_fill_top)
                 p += AVI_REZ_W * avi_y_fill_top * PIXEL_BYTES;
@@ -710,56 +805,75 @@ void ScreenDumpAviEnd(void)
     NuAviMain main;
     NuAviStream stream;
     NuAviIndex index;
-    int i;
+    int i, rate_bytes;
 
-    if (!avi_fh) {
-        NuDebugMsgProlog(VIDEO_FILE, 2519)("Cannot end avi,no avi file currently open");
-        return;
-    }
-    EndChunk(avi_fh);
-    index.id = AVI_00DB;
-    index.flags = AVI_KEYFRAME;
-    index.size = AVI_FRAME_BYTES;
-    StartChunk(avi_fh, "idx1", NULL);
-    for (i = 0; i < avi_frame_cnt; i++) {
-        index.offset = frame_idx[i];
-        NuFileWrite(avi_fh, &index, sizeof(index));
-    }
-    EndChunk(avi_fh);
-    EndChunk(avi_fh);
-    NuFileSeek(avi_fh, mainheader_offset, NUFILE_SEEK_START);
-    main.microseconds = USEC_PER_SEC * avi_framescale / (avi_framerate / 2);
-    main.bytesPerSecond = (avi_framerate / 2) * PIXEL_BYTES * (AVI_REZ_H * AVI_REZ_W) / avi_framescale;
-    main.padding = 0;
-    main.flags = AVI_FLAGS;
-    main.frames = avi_frame_cnt;
-    main.initialFrames = 0;
-    main.streams = 1;
-    main.bufferSize = AVI_REZ_H * AVI_REZ_W * 4;
-    main.width = AVI_REZ_W;
-    main.height = AVI_REZ_H;
-    main.reserved[0] = main.reserved[1] = main.reserved[2] = main.reserved[3] = 0;
-    NuFileWrite(avi_fh, &main, sizeof(main));
-    NuFileSeek(avi_fh, streamheader_offset, NUFILE_SEEK_START);
-    stream.type = AVI_VIDEO;
-    stream.handler = AVI_DIB;
-    stream.flags = 0;
-    stream.priorityAndLanguage = 0;
-    stream.initialFrames = 0;
-    stream.scale = avi_framescale;
-    stream.rate = avi_framerate / 2;
-    stream.start = 0;
-    stream.length = avi_frame_cnt;
-    stream.bufferSize = AVI_REZ_W * AVI_REZ_H * 4;
-    stream.quality = 1;
-    stream.sampleSize = 0;
-    stream.left = stream.top = 0;
-    stream.right = AVI_REZ_W;
-    stream.bottom = AVI_REZ_H;
-    NuFileWrite(avi_fh, &stream, sizeof(stream));
-    NuMemFreeFn(frame_idx, VIDEO_FILE, 2514);
-    NuFileClose(avi_fh);
-    avi_fh = 0;
+    if (avi_fh) {
+        EndChunkInline(avi_fh);
+        index.id = AVI_00DB;
+        index.flags = AVI_KEYFRAME;
+        index.size = AVI_FRAME_BYTES;
+        StartChunkInline(avi_fh, "idx1", NULL);
+        for (i = 0; i < avi_frame_cnt; i++) {
+            index.offset = frame_idx[i];
+            NuFileWrite(avi_fh, &index, sizeof(index));
+        }
+        EndChunkInline(avi_fh);
+        EndChunkInline(avi_fh);
+        NuFileSeek(avi_fh, mainheader_offset, NUFILE_SEEK_START);
+        main.microseconds = USEC_PER_SEC * avi_framescale / (avi_framerate / 2);
+        rate_bytes = (avi_framerate / 2) * PIXEL_BYTES;
+        main.bytesPerSecond = rate_bytes * (AVI_REZ_H * AVI_REZ_W) / avi_framescale;
+        main.padding = 0;
+        main.flags = AVI_FLAGS;
+        main.frames = avi_frame_cnt;
+        main.initialFrames = 0;
+        main.streams = 1;
+        main.bufferSize = AVI_REZ_H * AVI_REZ_W * 4;
+        main.width = AVI_REZ_W;
+        main.height = AVI_REZ_H;
+        main.reserved[0] = 0;
+        main.reserved[1] = 0;
+        main.reserved[2] = 0;
+        main.reserved[3] = 0;
+        NuFileWrite(avi_fh, &main, sizeof(main));
+        NuFileSeek(avi_fh, streamheader_offset, NUFILE_SEEK_START);
+        stream.type = AVI_VIDEO;
+        stream.handler = AVI_DIB;
+        stream.flags = 0;
+        stream.priorityAndLanguage = 0;
+        stream.initialFrames = 0;
+        stream.scale = avi_framescale;
+        stream.rate = avi_framerate / 2;
+        stream.start = 0;
+        stream.length = avi_frame_cnt;
+        stream.bufferSize = AVI_REZ_W * AVI_REZ_H * 4;
+        stream.quality = 1;
+        stream.sampleSize = 0;
+        stream.left = 0;
+        stream.top = 0;
+        stream.right = AVI_REZ_W;
+        stream.bottom = AVI_REZ_H;
+        NuFileWrite(avi_fh, &stream, sizeof(stream));
+        NuMemFreeFn(frame_idx, VIDEO_FILE, 2514);
+        NuFileClose(avi_fh);
+        avi_fh = 0;
+    } else
+        NuDebugMsgProlog(VIDEO_FILE, 2519)("Cannot end avi, no avi file currently open");
+}
+
+/* Inline helper matching tbslotEndFn (defined below in address order). */
+static inline int tbslotEndMaskInline(NuTimeBars *bars, int slot)
+{
+    u_int ticks, mask;
+
+    if (!bars)
+        bars = sys_tb;
+    slot &= TB_SLOTS - 1;
+    ticks = READ_REG(T1_COUNT) - bars->start[slot];
+    mask = TIMER_MASK;
+    ticks += (ticks > mask) * mask;
+    bars->value[slot][1 - bars->last[slot]] += ticks;
+    return bars->value[slot][1 - bars->last[slot]];
 }
 
 /* Time the frame with T1, update field offsets and optionally exchange buffers. */
@@ -769,7 +883,7 @@ int NuPs2ScreenSwap(int swap)
 
     if (!invbi) {
         while (VU1_DmaGetStatus()) {}
-        tbslotEndFn(NULL, TB_CPU);
+        tbslotEndMaskInline(NULL, TB_CPU);
         sceGsSyncPath(0, 0);
     }
     frameendtime = READ_REG(T1_COUNT);
@@ -821,11 +935,20 @@ int NuPs2ScreenSwap(int swap)
     return half;
 }
 
+/* Inline helper matching GetElapsedTime (defined below in address order). */
+static inline int GetElapsedTimeInline(void)
+{
+    elapsed_time = READ_REG(T1_COUNT) - framestarttime;
+    if (elapsed_time < 0)
+        elapsed_time += TIMER_PERIOD;
+    return elapsed_time;
+}
+
 /* Wait for the safe interval and disable automatic swapping. */
 void NuPs2DisableAutoScreenSwap(void)
 {
     if (auto_screen_swap_enabled) {
-        while (abs(GetElapsedTime()) < SWAP_DISABLE_DELAY) {}
+        while (abs(GetElapsedTimeInline()) >= SWAP_DISABLE_DELAY) {}
         auto_screen_swap_enabled = 0;
         sceGsSyncPath(0, 0);
     }
@@ -874,8 +997,8 @@ void tbslotBeginFn(NuTimeBars *bars, int slot)
     if (!bars)
         bars = sys_tb;
     slot &= TB_SLOTS - 1;
-    bars->start[slot] = READ_REG(T1_COUNT);
     bars->label[slot] = NULL;
+    bars->start[slot] = READ_REG(T1_COUNT);
 }
 
 /* Start a labelled interval with the T1 count register. */
@@ -891,19 +1014,22 @@ void tbslotBeginExFn(NuTimeBars *bars, int slot, char *label)
 /* Accumulate elapsed T1 ticks, including the original wrap correction. */
 int tbslotEndFn(NuTimeBars *bars, int slot)
 {
-    u_int ticks;
+    u_int ticks, mask;
+
     if (!bars)
         bars = sys_tb;
     slot &= TB_SLOTS - 1;
     ticks = READ_REG(T1_COUNT) - bars->start[slot];
-    bars->value[slot][1 - bars->last[slot]] += TIMER_DELTA(ticks);
+    mask = TIMER_MASK;
+    ticks += (ticks > mask) * mask;
+    bars->value[slot][1 - bars->last[slot]] += ticks;
     return bars->value[slot][1 - bars->last[slot]];
 }
 
 /* Count horizontal blanks on EE timer 1 and set up the default bars. */
 void tbInit(void)
 {
-    WRITE_REG(T1_MODE, TIMER_HBLANK);
+    WRITE_TIMER_REG(T1_MODE, TIMER_HBLANK);
     sys_tb = tbsetCreate(NULL);
 }
 
@@ -946,12 +1072,17 @@ void NuPs2VideoSetPos(int x, int y)
 /* Set the display pages and pitch for both fields. */
 void NuPs2VideoSetDisplayAddr(int page, int pitch, int single)
 {
-    page = MIN(page, GS_PAGES);
-    page = MAX(page, 0);
+    int page2;
+
+    if (page > GS_PAGES)
+        page = GS_PAGES;
+    if (page < 0)
+        page = 0;
     ps2video_display_cfg.disp[0].dispfb.FBP = page;
+    page2 = page;
     if (!single)
-        page += PS2_REZ_W * PS2_REZ_H / GS_PAGE_PIXELS;
-    ps2video_display_cfg.disp[1].dispfb.FBP = page;
+        page2 += PS2_REZ_W * PS2_REZ_H / GS_PAGE_PIXELS;
+    ps2video_display_cfg.disp[1].dispfb.FBP = page2;
     ps2video_display_cfg.disp[0].dispfb.FBW = pitch;
     ps2video_display_cfg.disp[1].dispfb.FBW = pitch;
 }
@@ -962,7 +1093,7 @@ void NuPs2EnableAutoScreenSwap(void)
     if (!auto_screen_swap_enabled) {
         while (VU1_DmaGetStatus()) {}
         sceGsSyncPath(0, 0);
-        while (abs(GetElapsedTime()) < SWAP_ENABLE_DELAY) {}
+        while (abs(GetElapsedTimeInline()) < SWAP_ENABLE_DELAY) {}
         auto_screen_swap_enabled = 1;
     }
 }
@@ -1095,8 +1226,8 @@ float NuPs2GetRenderYCentre(void)
 /* Set the user clock mode and clear the EE timer 0 count register. */
 void timeUserReset(void)
 {
-    WRITE_REG(T0_MODE, TIMER_USER);
-    WRITE_REG(T0_COUNT, 0);
+    WRITE_TIMER_REG(T0_MODE, TIMER_USER);
+    WRITE_TIMER_REG(T0_COUNT, 0);
 }
 
 /* Read the EE timer 0 count register. */
@@ -1155,8 +1286,8 @@ int ifnVBlankS(int cause)
     NUINTHANDLER *handler;
 
     nuvideo_in_vb = 1;
-    nuvideo_global_vbcnt++;
     invbi = 1;
+    nuvideo_global_vbcnt++;
     for (handler = vbs_chain; handler; handler = handler->succ)
         handler->func();
     invbi = 0;

@@ -36,7 +36,7 @@ sceDmaTag *gs_last_write = NULL, *gs_prev_write = NULL;
 sceDmaTag *vu1_last_write = NULL, *vu1_prev_write = NULL;
 u_long old_crc = 0;
 u_int *vt_curr;
-u_long *gt_curr;
+sceGifTag *gt_curr;
 
 /* Print the name and words of a packed or register-list GS write. */
 void GSRegDecode(char *indent, int reg, u_int *data, int packed)
@@ -112,6 +112,7 @@ u_int *DirectDecode(u_int *data, char *indent, int qwc)
 {
     char prefix[256] = "    ";
     char primitive[256];
+    char *eop;
     u_long *tag, regs;
     int loops, nreg, format, size, reg, i;
 
@@ -119,7 +120,8 @@ u_int *DirectDecode(u_int *data, char *indent, int qwc)
     while (qwc) {
         tag = (u_long *)data;
         format = GIF_FORMAT(*tag);
-        if (format == GIF_PACKED) {
+        switch (format) {
+        case GIF_PACKED:
             loops = *tag & GIF_NLOOP;
             nreg = GIF_NREG(*tag);
             size = loops * nreg + 1;
@@ -129,10 +131,11 @@ u_int *DirectDecode(u_int *data, char *indent, int qwc)
                 sprintf(primitive, ",PRIM %08x", (int)((*tag >> GIF_PRIM_SHIFT) & 0x7ff));
             else
                 primitive[0] = 0;
-            DMA_DEBUG(302)("%sGiftag(PACKED,QWC=%d%s%s)", prefix, size - 1,
-                           primitive, (int)((*tag >> GIF_EOP_BIT) & 1) ? ",EOP" : "");
+            eop = (int)((*tag >> GIF_EOP_BIT) & 1) ? ",EOP" : "";
+            DMA_DEBUG(302)("%sGiftag(PACKED,QWC=%d%s%s)", prefix, size - 1, primitive, eop);
             qwc -= size;
-            while (loops--) {
+            while (loops) {
+                loops--;
                 for (i = 0; i < nreg; i++) {
                     reg = (regs & (GIF_DESCRIPTOR_MASK << (i * GIF_DESCRIPTOR_BITS))) >> (i * GIF_DESCRIPTOR_BITS);
                     if (reg == GIF_ADDRESS_DATA)
@@ -142,22 +145,26 @@ u_int *DirectDecode(u_int *data, char *indent, int qwc)
                     data += 4;
                 }
             }
-        } else if (format == GIF_REGLIST) {
+            break;
+        case GIF_REGLIST:
             loops = (int)(*tag & GIF_NLOOP) * (int)GIF_NREG(*tag);
             size = loops + 1;
             data += 4;
             DMA_DEBUG(326)("%sGiftag(REGLIST,QWC=%d)", indent, loops);
             qwc -= size;
-            while (loops--) {
+            while (loops) {
                 GSRegDecode(prefix, data[2], data, 0);
                 data += 4;
+                loops--;
             }
-        } else {
+            break;
+        default:
             loops = *tag & GIF_NLOOP;
             size = loops + 1;
             DMA_DEBUG(338)("%sGiftag(IMAGE,QWC=%d)", prefix, loops);
             qwc -= size;
             data += size * 4;
+            break;
         }
     }
     return data;
@@ -249,7 +256,10 @@ u_int *VTDecode(u_int *code, char *indent)
     case VT_MPG:
         if (debug_dma_level > 0)
             DMA_DEBUG(435)("%s%08d VT MPG(%d,%d)", indent, address, VT_IMM(tag), VT_NUM(tag));
-        code += (VT_NUM(tag) ? VT_NUM(tag) : VT_MAX_COUNT) * 2;
+        if (tag & VT_NUM_MASK)
+            code += ((tag & VT_NUM_MASK) >> 16) * 2;
+        else
+            code += VT_MAX_COUNT * 2;
         break;
     case VT_DIRECT:
         count = VT_IMM(tag);
@@ -281,7 +291,7 @@ u_int *VTDecode(u_int *code, char *indent)
             if (!count)
                 count = VT_MAX_COUNT;
             payload = (u_char *)code;
-            switch (VT_OP(tag) & 15) {
+            switch (VT_UNPACK_FMT(tag)) {
             case UNPACK_S_32:
                 if (debug_dma_level > 0)
                     DMA_DEBUG(477)("%s%08d %s S-32 %d to %d", indent, address, name, count, tag & VT_DEST_MASK);
@@ -368,7 +378,9 @@ void TagWalk(sceDmaTag *tag, NuTagVisitor *visit)
     sceDmaTag *stack[DMA_DEPTH];
     int suppressed[DMA_DEPTH];
     int current = 0, spaces = 0, depth = 0;
-    int mark, skip;
+    u_int mark;
+    int skip;
+    char *status;
 
     if (!tag)
         DMA_DEBUG(692)("Duff frame pointer");
@@ -388,10 +400,12 @@ void TagWalk(sceDmaTag *tag, NuTagVisitor *visit)
         skip = mark_suppressed[mark];
         if (depth)
             skip |= suppressed[depth - 1];
-        if (debug_dma_level > 0)
+        if (debug_dma_level > 0) {
+            status = skip ? "<suppressed>" : "";
             DMA_DEBUG(725)("%s%08d TAG %s: QWC %d NEXT %08d MK %d (%s)%s",
                            indent, tag, tagnames[TAG_ID(tag)], tag->qwc, tag->next,
-                           tag->mark, marknames[mark], skip ? "<suppressed>" : "");
+                           tag->mark, marknames[mark], status);
+        }
         if (!skip)
             visit(tag, indent);
 
@@ -420,10 +434,10 @@ void TagWalk(sceDmaTag *tag, NuTagVisitor *visit)
                 DMA_DEBUG(780)("***** Stack overflow ******");
                 return;
             }
+            spaces += INDENT_STEP;
             stack[depth] = tag + tag->qwc + 1;
             suppressed[depth] = skip;
             depth++;
-            spaces += INDENT_STEP;
             tag = tag->next;
             break;
         case TAG_RET:
@@ -455,20 +469,33 @@ u_long CrcChain(sceDmaTag *tag, int uncached)
     if (uncached)
         tag = (sceDmaTag *)((u_int)tag | NU_UNCACHED);
     while (tag) {
-        data = (u_long *)tag;
-        sum += *data++;
+        sum += ((NuDmaTag64 *)tag)->qw[0];
         switch (TAG_ID(tag)) {
-        case TAG_CNT:  next = tag + tag->qwc + 1; break;
-        case TAG_CALL: stack[depth++] = tag + 1;
-        case TAG_NEXT: next = tag->next; break;
-        case TAG_RET:  next = stack[--depth]; break;
+        case TAG_CNT:
+            next = tag + tag->qwc + 1;
+            break;
+        case TAG_CALL:
+            stack[depth++] = tag + 1;
+            next = tag->next;
+            break;
+        case TAG_RET:
+            next = stack[--depth];
+            break;
+        case TAG_NEXT:
+            next = tag->next;
+            break;
         case TAG_REFE:
-        case TAG_END:  next = NULL; break;
-        default:       next = tag + 1; break;
+        case TAG_END:
+            next = NULL;
+            break;
+        default:
+            next = tag + 1;
+            break;
         }
-        sum += *data++;
+        sum += ((NuDmaTag64 *)tag)->qw[1];
+        data = (u_long *)(tag + 1);
         if (tag->qwc) {
-            for (count = tag->qwc; count; count--) {
+            for (count = 0; count < tag->qwc; count++) {
                 sum += *data++;
                 sum += *data++;
             }
@@ -483,36 +510,42 @@ u_long *gsBeginGifPacket(u_long *packet, int loops, int eop, int pre, int prim,
                          int format, int nreg, ...)
 {
     va_list args;
+    NuVarArgSlot *slot;
+    NuGifTagWord tag;
     int i;
 
     va_start(args, nreg);
+    slot = args;
     packet[1] = 0;
     for (i = 0; i < nreg; i++) {
-        packet[1] |= (u_long)*(int *)args << (i * 4);
-        args = (long *)args + 1;
+        slot++;
+        packet[1] |= (u_long)slot[-1].i << (i * 4);
     }
     va_end(args);
-    packet[0] = GIF_TAG(loops, eop, pre, prim, format, nreg);
-    gt_curr = packet;
+    tag.bits = 0;
+    tag.fields.NLOOP = loops;
+    tag.fields.EOP = eop;
+    tag.fields.PRE = pre;
+    tag.fields.PRIM = prim;
+    tag.fields.FLG = format;
+    tag.fields.NREG = nreg;
+    packet[0] = tag.bits;
+    gt_curr = (sceGifTag *)packet;
     return packet + 2;
 }
 
 /* Calculate the loop count from the packet length and GIF format. */
 u_long *gsCloseGifPacket(u_long *end)
 {
-    u_int size = (u_int)end - (u_int)gt_curr - sizeof(sceGifTag);
-    int format = GIF_FORMAT(*gt_curr);
-    int nreg = GIF_NREG(*gt_curr);
-
-    switch (format) {
+    switch (gt_curr->FLG) {
     case GIF_PACKED:
-        *gt_curr = (*gt_curr & ~GIF_NLOOP) | (((size >> 4) / nreg) & GIF_NLOOP);
+        gt_curr->NLOOP = (((u_int)end - (u_int)gt_curr - sizeof(sceGifTag)) >> 4) / gt_curr->NREG;
         break;
     case GIF_REGLIST:
-        *gt_curr = (*gt_curr & ~GIF_NLOOP) | (((size >> 3) / nreg) & GIF_NLOOP);
+        gt_curr->NLOOP = (((u_int)end - (u_int)gt_curr - sizeof(sceGifTag)) >> 3) / gt_curr->NREG;
         break;
     case GIF_IMAGE:
-        *gt_curr = (*gt_curr & ~GIF_NLOOP) | ((size >> 4) & GIF_NLOOP);
+        gt_curr->NLOOP = ((u_int)end - (u_int)gt_curr - sizeof(sceGifTag)) >> 4;
         break;
     }
     return end;
@@ -578,43 +611,47 @@ sceDmaTag *vpDmaTag_Set(sceDmaTag *tag, int count, int id, sceDmaTag *next)
 /* Begin an inline transfer. */
 sceDmaTag *vpDmaTag_Cnt(sceDmaTag *tag)
 {
-    static sceDmaTag dmatag = { 0, 0, TAG_CNT << TAG_ID_SHIFT };
+    static NuDmaTag64 dmatag = { { 0, 0, TAG_CNT << TAG_ID_SHIFT } };
+    NuDmaTag64 *dst = (NuDmaTag64 *)tag;
     vpdmatag_curr = tag;
-    ((u_long *)tag)[0] = ((u_long *)&dmatag)[0];
-    ((u_long *)tag)[1] = ((u_long *)&dmatag)[1];
+    dst->qw[0] = dmatag.qw[0];
+    dst->qw[1] = dmatag.qw[1];
     return tag + 1;
 }
 
 /* Begin the last transfer. */
 sceDmaTag *vpDmaTag_End(sceDmaTag *tag)
 {
-    static sceDmaTag dmatag = { 0, 0, TAG_END << TAG_ID_SHIFT };
+    static NuDmaTag64 dmatag = { { 0, 0, TAG_END << TAG_ID_SHIFT } };
+    NuDmaTag64 *dst = (NuDmaTag64 *)tag;
     vpdmatag_curr = tag;
-    ((u_long *)tag)[0] = ((u_long *)&dmatag)[0];
-    ((u_long *)tag)[1] = ((u_long *)&dmatag)[1];
+    dst->qw[0] = dmatag.qw[0];
+    dst->qw[1] = dmatag.qw[1];
     return tag + 1;
 }
 
 /* Begin the last transfer with two VIF commands. */
 sceDmaTag *vpDmaTag_EndEx(sceDmaTag *tag, u_int vif0, u_int vif1)
 {
-    static sceDmaTag dmatag = { 0, 0, TAG_END << TAG_ID_SHIFT };
-    dmatag.p[0] = vif0;
-    dmatag.p[1] = vif1;
+    static NuDmaTag64 dmatag = { { 0, 0, TAG_END << TAG_ID_SHIFT } };
+    NuDmaTag64 *dst = (NuDmaTag64 *)tag;
+    dmatag.tag.p[0] = vif0;
+    dmatag.tag.p[1] = vif1;
     vpdmatag_curr = tag;
-    ((u_long *)tag)[0] = ((u_long *)&dmatag)[0];
-    ((u_long *)tag)[1] = ((u_long *)&dmatag)[1];
+    dst->qw[0] = dmatag.qw[0];
+    dst->qw[1] = dmatag.qw[1];
     return tag + 1;
 }
 
 /* Begin a transfer from an external buffer. */
 sceDmaTag *vpDmaTag_Ref(sceDmaTag *tag, sceDmaTag *data)
 {
-    static sceDmaTag dmatag = { 0, 0, TAG_REF << TAG_ID_SHIFT };
-    dmatag.next = data;
+    static NuDmaTag64 dmatag = { { 0, 0, TAG_REF << TAG_ID_SHIFT } };
+    NuDmaTag64 *dst = (NuDmaTag64 *)tag;
+    dmatag.tag.next = data;
     vpdmatag_curr = tag;
-    ((u_long *)tag)[0] = ((u_long *)&dmatag)[0];
-    ((u_long *)tag)[1] = ((u_long *)&dmatag)[1];
+    dst->qw[0] = dmatag.qw[0];
+    dst->qw[1] = dmatag.qw[1];
     return tag + 1;
 }
 
@@ -622,10 +659,10 @@ sceDmaTag *vpDmaTag_Ref(sceDmaTag *tag, sceDmaTag *data)
 void VU0_DmaWrite(sceDmaTag *list)
 {
     while (VU0_DmaGetStatus()) {}
-    WRITE_REG(D_QWC(DMA_VIF0), 0);
-    WRITE_REG(D_TADR(DMA_VIF0), (u_int)list);
-    WRITE_REG(D_STAT, D_IRQ_VIF0);
-    WRITE_REG(D_CHCR(DMA_VIF0), DMA_BUSY | DMA_TTE | DMA_CHAIN | DMA_SEND);
+    WRITE_DMA_REG(D_QWC(DMA_VIF0), 0);
+    WRITE_DMA_REG(D_TADR(DMA_VIF0), (u_int)list);
+    WRITE_DMA_REG(D_STAT, D_IRQ_VIF0);
+    WRITE_DMA_REG(D_CHCR(DMA_VIF0), DMA_BUSY | DMA_TTE | DMA_CHAIN | DMA_SEND);
 }
 
 /* Return the VIF0 start bit. */
@@ -656,11 +693,11 @@ void GS_DmaWrite(sceDmaTag *list, int wait)
         gs_termaddr->qwc = 0;
     }
     gs_dma_status = 1;
-    WRITE_REG(D_CTRL, READ_REG(D_CTRL) | cycle_steal);
-    WRITE_REG(D_QWC(DMA_GIF), 0);
-    WRITE_REG(D_TADR(DMA_GIF), (u_int)list);
-    WRITE_REG(D_STAT, D_IRQ_GIF);
-    WRITE_REG(D_CHCR(DMA_GIF), DMA_BUSY | DMA_TIE | DMA_CHAIN | DMA_SEND);
+    WRITE_DMA_REG(D_CTRL, READ_DMA_REG(D_CTRL) | cycle_steal);
+    WRITE_DMA_REG(D_QWC(DMA_GIF), 0);
+    WRITE_DMA_REG(D_TADR(DMA_GIF), (u_int)list);
+    WRITE_DMA_REG(D_STAT, D_IRQ_GIF);
+    WRITE_DMA_REG(D_CHCR(DMA_GIF), DMA_BUSY | DMA_TIE | DMA_CHAIN | DMA_SEND);
     gs_prev_write = gs_last_write;
     gs_last_write = list;
 }
@@ -675,11 +712,11 @@ void VU1_DmaWrite(sceDmaTag *list, int wait)
         termaddr->qwc = 0;
     }
     vu1_dma_status = 1;
-    WRITE_REG(D_CTRL, READ_REG(D_CTRL) | cycle_steal);
-    WRITE_REG(D_QWC(DMA_VIF1), 0);
-    WRITE_REG(D_TADR(DMA_VIF1), (u_int)list);
-    WRITE_REG(D_STAT, D_IRQ_VIF1);
-    WRITE_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TIE | DMA_TTE | DMA_CHAIN | DMA_SEND);
+    WRITE_DMA_REG(D_CTRL, READ_DMA_REG(D_CTRL) | cycle_steal);
+    WRITE_DMA_REG(D_QWC(DMA_VIF1), 0);
+    WRITE_DMA_REG(D_TADR(DMA_VIF1), (u_int)list);
+    WRITE_DMA_REG(D_STAT, D_IRQ_VIF1);
+    WRITE_DMA_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TIE | DMA_TTE | DMA_CHAIN | DMA_SEND);
     vu1_prev_write = vu1_last_write;
     vu1_last_write = list;
 }
@@ -688,10 +725,10 @@ void VU1_DmaWrite(sceDmaTag *list, int wait)
 void VU1_DmaWriteN(sceDmaTag *data, int count)
 {
     while (VU1_DmaGetStatus()) {}
-    WRITE_REG(D_QWC(DMA_VIF1), count);
-    WRITE_REG(D_TADR(DMA_VIF1), (u_int)data & DMA_ADDRESS);
-    WRITE_REG(D_STAT, D_IRQ_VIF1);
-    WRITE_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TTE | DMA_SEND);
+    WRITE_DMA_REG(D_QWC(DMA_VIF1), count);
+    WRITE_DMA_REG(D_TADR(DMA_VIF1), (u_int)data & DMA_ADDRESS);
+    WRITE_DMA_REG(D_STAT, D_IRQ_VIF1);
+    WRITE_DMA_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TTE | DMA_SEND);
     vu1_last_write = data;
 }
 
@@ -700,10 +737,10 @@ void VU1_DmaRead(void *data, int wait)
 {
     if (wait)
         while (VU1_DmaGetStatus()) {}
-    WRITE_REG(D_QWC(DMA_VIF1), 0);
-    WRITE_REG(D_TADR(DMA_VIF1), (u_int)data & DMA_ADDRESS);
-    WRITE_REG(D_STAT, D_IRQ_VIF1);
-    WRITE_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TTE | DMA_SEND);
+    WRITE_DMA_REG(D_QWC(DMA_VIF1), 0);
+    WRITE_DMA_REG(D_TADR(DMA_VIF1), (u_int)data & DMA_ADDRESS);
+    WRITE_DMA_REG(D_STAT, D_IRQ_VIF1);
+    WRITE_DMA_REG(D_CHCR(DMA_VIF1), DMA_BUSY | DMA_TTE | DMA_SEND);
 }
 
 /* Optionally decode the last chain and check the VIF1 channel status. */

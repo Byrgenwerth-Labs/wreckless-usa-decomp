@@ -107,7 +107,7 @@ the same static variables. It must also pass the [match] rules (`rules`); until 
 
 <!-- status:figures -->458 of 458 functions matched (100%), 598,008 of 598,008 bytes (100%).
 
-<!-- whole:figures -->With the libraries that the program contains: 1,412 of 3,275 functions (43.11%), 852,416 of 1,526,844 bytes (55.83%). [ByteMatch](https://bytematch.dev/Byrgenwerth-Labs/wreckless-usa-decomp) shows these.
+<!-- whole:figures -->With the libraries that the program contains: 2,033 of 3,275 functions (62.08%), 998,044 of 1,526,844 bytes (65.37%). [ByteMatch](https://bytematch.dev/Byrgenwerth-Labs/wreckless-usa-decomp) shows these.
 
 <!-- linked:figures -->Linked: 39 of 43 files, 532,676 of 598,008 bytes (89.08%), come out of the linker as they are in the original, with their constants and variables. [`config/linked.csv`](config/linked.csv) says why the others don't yet: a function is open, or variables stand in another order. `python tools/link.py --write` repeats it, after `tools/compare.py`. What this project doesn't have is known to the linker only by its address.
 
@@ -119,13 +119,13 @@ The map and the first line of figures count the code of `src/`: 598,008 of the 1
 
 | What | Functions | Bytes | |
 |---|---|---|---|
-| **The studio's own:** nu2, Traveller's Tales' library | 856 | 316,756 | **not decompiled yet** |
+| **The studio's own:** nu2, Traveller's Tales' library | 96 | 32,152 | **not decompiled yet** |
 | Libraries that come with the tools: Sony's, the C library, GCC's | 850 | 162,764 | part of every PS2 game |
 | Without a name: the space between functions, and small pieces of the libraries |  | 6,780 |  |
 
 The programs for the vector units, 86,496 bytes, are here: 17 files in [`vu/`](vu), in the language of Sony's assembler. `python tools/vu.py check orig/SLUS_204.31 vu` compares them with the original, and all are identical. The figures don't count them.
 
-More of the program's code is in [`named/`](named), compared by the functions' names alone, because it has no debug info or isn't the studio's: the first part of nu2, Traveller's Tales' library. Of its 1,111 functions 954 match (254,408 bytes), with everything they refer to; 157 still differ. `python tools/named.py` compiles and compares them, and [`config/named.csv`](config/named.csv) lists each with its state. These are first versions; the names of types, members, parameters and of some files are ours. The map doesn't count them; the figures with the libraries do.
+More of the program's code is in [`named/`](named), compared by the functions' names alone, because it has no debug info or isn't the studio's: most of nu2, Traveller's Tales' library. Of its 1,871 functions 1,575 match (400,036 bytes), with everything they refer to; 296 still differ. `python tools/named.py` compiles and compares them, and [`config/named.csv`](config/named.csv) lists each with its state. These are first versions; the names of types, members, parameters and of some files are ours. The map doesn't count them; the figures with the libraries do.
 
 [`config/left_out.csv`](config/left_out.csv) names every function of it.
 

@@ -92,7 +92,7 @@ int EnableIntc(int cause);
 int DisableIntc(int cause);
 int EnableDmac(int cause);
 int DisableDmac(int cause);
-void sceGsSyncVCallback(int (*handler)(int));
+void *sceGsSyncVCallback(int (*handler)(int));
 int sceGsSyncPath(int mode, unsigned short timeout);
 void sceDevVif0Reset(void);
 void sceDevVif1Reset(void);
@@ -127,11 +127,12 @@ void NuFntPrintEx(int x, int y, int align, char *format, ...);
 void NuRndrQuad2d(NUVTX_TLTC1 *vertices, NUMTL *material);
 /* Our names for the standard bitmap, AVI and index records. */
 typedef struct {
+    unsigned short pad;
     unsigned short signature;
     unsigned int size;
     unsigned short reserved1, reserved2;
     unsigned int offset;
-} __attribute__((packed)) NuBmpHeader;
+} NuBmpHeader;
 
 typedef struct {
     int size, width, height;
