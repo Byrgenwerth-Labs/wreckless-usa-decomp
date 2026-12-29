@@ -1,0 +1,143 @@
+; VU1 overlay at PC 0x300. Camera-facing geometry with separate clipped and uncut loops.
+; VI13 is TOP. VI03 starts at TOP + 4. The first input qword becomes the packet header at TOP
+; + 64, retained in VI14. VI15 advances over output.
+; NuRndrStreamInit references the packet. NuRndrStreamFlush uses NuRndrStreamPrependMPG to
+; queue stream code. Evidence from the linked ELF. No direct reference in src/.
+;
+; .vutext +0x069e0..+0x06d20  (832 bytes)
+; EE addresses are bytes. MPG and branch addresses count instruction pairs.
+; Inside MPG, _$name is the EE label and name is the VU branch target.
+
+vu_load_faceon_mpg:
+    DMAret 51
+    VIFNOP
+
+    ; .DVP.overlay..0x1800.1332218371.15.0
+    MPG 0x300, 100
+    SUB.xyzw VF06, VF06, VF06                 XTOP VI13
+    SUB.xyzw VF08, VF08, VF08                 LQ.xyzw VF21, 22(VI00)
+    SUB.xyzw VF09, VF09, VF09                 ILW.x VI02, 1(VI13)
+    SUB.xyzw VF11, VF11, VF11                 IADDIU VI03, VI13, 4
+    SUB.xyzw VF22, VF22, VF22                 IADD VI02, VI03, VI02
+    ADDy.x VF21, VF00, VF21y                  IADDIU VI15, VI13, 64
+    ADDw.xyz VF09, VF00, VF00w                IADD VI14, VI15, VI00
+    ADDw.z VF08, VF00, VF00w                  IADDIU VI02, VI02, 4
+    NOP                                       LQ.xyzw VF07, 0(VI13)
+    ADDw.y VF21, VF00, VF21w                  SQI.xyzw VF07, (VI15++)
+    MULx.xy VF21, VF21, VF12x                 NOP
+    SUB.xyzw VF13, VF13, VF13                 IBNE VI12, VI00, faceonclip
+    SUB.xyzw VF14, VF14, VF14                 NOP
+    NOP                                       LQI.xyz VF05, (VI03++)
+    NOP                                       LQI.xy VF06, (VI03++)
+    NOP                                       LQI.xyzw VF07, (VI03++)
+    MULAw.xyzw ACC, VF04, VF00w               NOP
+    MADDAx.xyzw ACC, VF01, VF05x              NOP
+    MADDAy.xyzw ACC, VF02, VF05y              NOP
+    MADDz.xyzw VF10, VF03, VF05z              NOP
+    MUL.xy VF06, VF06, VF21                   NOP
+    NOP                                       DIV Q, VF00w, VF10w
+    ADD.xyz VF11, VF10, VF06                  LQI.xyz VF05, (VI03++)
+    SUB.xyz VF22, VF10, VF06                  NOP
+    MULAw.xyzw ACC, VF04, VF00w               NOP
+    NOP                                       NOP
+    MADDAx.xyzw ACC, VF01, VF05x              NOP
+    MADDAy.xyzw ACC, VF02, VF05y              NOP
+    MADDz.xyzw VF10, VF03, VF05z              NOP
+    MULq.xyz VF11, VF11, Q                    NOP
+    NOP                                       LQI.xy VF06, (VI03++)
+
+_$faceonloop:                                     ; VU 0x31f
+faceonloop:
+    MULq.xyz VF22, VF22, Q                    SQ.xyzw VF07, 0(VI15)
+    MUL.xy VF06, VF06, VF21                   LQI.xyzw VF07, (VI03++)
+    MULAw.xyzw ACC, VF04, VF00w               DIV Q, VF00w, VF10w
+    FTOI0.xyz VF13, VF11                      LQI.xyz VF05, (VI03++)
+    FTOI0.xyz VF14, VF22                      SQ.xyzw VF08, 1(VI15)
+    ADD.xyz VF11, VF10, VF06                  IADDIU VI15, VI15, 5
+    SUB.xyz VF22, VF10, VF06                  SQ.xyzw VF09, -2(VI15)
+    MADDAx.xyzw ACC, VF01, VF05x              SQ.xyzw VF13, -3(VI15)
+    MADDAy.xyzw ACC, VF02, VF05y              LQI.xy VF06, (VI03++)
+    MADDz.xyzw VF10, VF03, VF05z              IBNE VI03, VI02, faceonloop
+    MULq.xyz VF11, VF11, Q                    SQ.xyzw VF14, -1(VI15)
+    NOP                                       XGKICK VI14
+    NOP                                       NOP
+    NOP[E]                                    NOP
+    NOP                                       NOP
+
+_$faceonclip:                                     ; VU 0x32e
+faceonclip:
+    NOP                                       ISUBIU VI02, VI02, 1
+    SUB[I].xyzw VF16, VF16, VF16              LOI 0.25
+    SUB.xyzw VF15, VF15, VF15                 IADDIU VI07, VI00, 32
+    ADDi.w VF16, VF16, I                      NOP
+    SUB[I].xyzw VF17, VF17, VF17              LOI 32752.0
+    ADDi.w VF17, VF17, I                      NOP
+    SUB[I].xyzw VF18, VF18, VF18              LOI 32768.0
+    ADDi.xyzw VF18, VF18, I                   NOP
+    NOP                                       LQI.xyz VF05, (VI03++)
+    NOP                                       LQI.xy VF06, (VI03++)
+    NOP                                       LQI.xyzw VF07, (VI03++)
+    MULAw.xyzw ACC, VF04, VF00w               NOP
+    MADDAx.xyzw ACC, VF01, VF05x              NOP
+    MUL.xy VF06, VF06, VF21                   NOP
+    MADDAy.xyzw ACC, VF02, VF05y              NOP
+    MADDz.xyzw VF10, VF03, VF05z              NOP
+    NOP                                       DIV Q, VF00w, VF10w
+    ADD.xyz VF11, VF10, VF06                  NOP
+    SUB.xyz VF22, VF10, VF06                  WAITQ
+
+_$faceoncliploop:                                 ; VU 0x341
+faceoncliploop:
+    SUB.w VF15, VF10, VF16                    LQI.xyz VF05, (VI03++)
+    MULq.xyz VF11, VF11, Q                    SQ.xyzw VF07, 0(VI15)
+    MULq.xyz VF22, VF22, Q                    SQ.xyzw VF08, 1(VI15)
+    MULAw.xyzw ACC, VF04, VF00w               SQ.xyzw VF09, 3(VI15)
+    MADDAx.xyzw ACC, VF01, VF05x              FSAND VI01, 0x2
+    SUB.xy VF19, VF11, VF18                   FMAND VI05, VI07
+    SUB.xy VF20, VF22, VF18                   LQI.xy VF06, (VI03++)
+    MADDAy.xyzw ACC, VF02, VF05y              IBNE VI01, VI00, faceonclip1
+    MADDz.xyzw VF10, VF03, VF05z              IADDIU VI15, VI15, 5
+    CLIPw.xyz VF19, VF17w                     NOP
+    SUB.z VF11, VF11, VF00                    LQI.xyzw VF07, (VI03++)
+    NOP                                       NOP
+    MUL.xy VF06, VF06, VF21                   NOP
+    CLIPw.xyz VF20, VF17w                     NOP
+    FTOI0.xyz VF13, VF11                      NOP
+    FTOI0.xyz VF14, VF22                      FSAND VI05, 0x2
+    NOP                                       DIV Q, VF00w, VF10w
+    NOP                                       FCAND VI01, 0x0003cf
+    NOP                                       IBNE VI05, VI00, faceonclip2
+    NOP                                       NOP
+    ADD.xyz VF11, VF10, VF06                  IBNE VI01, VI00, faceonclip3
+    SUB.xyz VF22, VF10, VF06                  SQ.xyzw VF13, -3(VI15)
+
+_$faceonclipb:                                    ; VU 0x357
+faceonclipb:
+    NOP                                       IBNE VI03, VI02, faceoncliploop
+    NOP                                       SQ.xyzw VF14, -1(VI15)
+    NOP                                       XGKICK VI14
+    NOP                                       NOP
+    NOP[E]                                    NOP
+    NOP                                       NOP
+
+_$faceonclip1:                                    ; VU 0x35d
+faceonclip1:
+    NOP                                       LQI.xyzw VF07, (VI03++)
+    MUL.xy VF06, VF06, VF21                   DIV Q, VF00w, VF10w
+
+_$faceonclip2:                                    ; VU 0x35f
+faceonclip2:
+    ADD.xyz VF11, VF10, VF06                  NOP
+    SUB.xyz VF22, VF10, VF06                  NOP
+
+_$faceonclip3:                                    ; VU 0x361
+faceonclip3:
+    NOP                                       SQ.xyzw VF14, -3(VI15)
+    NOP                                       B faceonclipb
+    NOP                                       NOP
+    .EndMPG
+    BASE 256
+    OFFSET 384
+    VIFNOP
+    VIFNOP
+    .EndDmaData
