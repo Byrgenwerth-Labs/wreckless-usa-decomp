@@ -31,7 +31,7 @@
 
 A byte-matching decompilation of **Wreckless: The Yakuza Missions (USA)**, PlayStation 2, SLUS-20431, 9 September 2002. The executable has debug info in stabs, so types, names, source files and lines are the originals.
 
-The game's own code is 43 C files of Traveller's Tales. 16 of them were built unoptimised, 27 with `-O2`. Traveller's Tales' library nu2 has types and names only, and isn't part of this project.
+The game's own code is 43 C files of Traveller's Tales. 16 of them were built unoptimised, 27 with `-O2`. Traveller's Tales' library nu2 has types and names only; a first part of it is in `named/`, and the figures don't count it.
 The [European release](https://github.com/Byrgenwerth-Labs/wreckless-europe-decomp), two days younger, is decompiled as well; its NOTES.md lists the differences.
 The same studio's [The Weakest Link](https://github.com/Byrgenwerth-Labs/weakest-link-europe-decomp), a year older, is too. The two share a few functions and the library.
 
@@ -117,11 +117,13 @@ The map and the figures count the code that this project decompiles: 598,008 of 
 
 | What | Functions | Bytes | |
 |---|---|---|---|
-| **The studio's own:** nu2, Traveller's Tales' library | 1967 | 766,072 | **not decompiled**; it has no types or lines of source in the debug info |
+| **The studio's own:** nu2, Traveller's Tales' library | 856 | 316,756 | **not decompiled yet** |
 | Libraries that come with the tools: Sony's, the C library, GCC's | 850 | 162,764 | part of every PS2 game |
 | Without a name: the space between functions, and small pieces of the libraries |  | 6,780 |  |
 
 The programs for the vector units, 86,496 bytes, are here: 17 files in [`vu/`](vu), in the language of Sony's assembler. `python tools/vu.py check orig/SLUS_204.31 vu` compares them with the original, and all are identical. The figures don't count them.
+
+More of the program's code is in [`named/`](named), compared by the functions' names alone, because it has no debug info or isn't the studio's: the first part of nu2, Traveller's Tales' library. Of its 1,111 functions 954 match (254,408 bytes), with everything they refer to; 157 still differ. `python tools/named.py` compiles and compares them, and [`config/named.csv`](config/named.csv) lists each with its state. These are first versions; the names of types, members, parameters and of some files are ours. The figures don't count them.
 
 [`config/left_out.csv`](config/left_out.csv) names every function of it.
 
@@ -168,7 +170,7 @@ The self-tests of the tools are in [Hard Hitter Tennis](https://github.com/Byrge
 
 - The game was never run for this project. What the comments say about it comes from reading the code.
 - There is no link step: functions are compared one by one, and no complete executable is built.
-- nu2 and Sony's libraries are not covered. The programs of the vector units are in `vu/`, and the figures don't count them.
+- Sony's libraries are not covered, and of nu2 only what is in `named/`. The programs of the vector units are in `vu/`, and the figures don't count them.
 
 </details>
 <details>
