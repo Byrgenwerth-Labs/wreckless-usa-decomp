@@ -1,19 +1,50 @@
-# Wreckless: The Yakuza Missions decompilation (USA)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/banner-dark.svg">
+  <img src="docs/readme/banner-light.svg" alt="Wreckless. USA, 2002. Two days older than its twin. With the share of its functions and code matched so far." width="100%">
+</picture>
+
+<div align="center">
+
+*A byte-matching decompilation of Wreckless: The Yakuza Missions (USA)*<br>
+*(PlayStation 2): C that the original compiler turns back*<br>
+*into the game's own instructions, function by function.*
+
+</div>
+
+<div align="center">
+
+<sub>[status](docs/status.svg) &nbsp;·&nbsp; [what the code revealed](NOTES.md) &nbsp;·&nbsp; [which C gives which code](docs/idioms.md) &nbsp;·&nbsp; [the source rules](AGENTS.md)</sub>
+
+</div>
+
+<br>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/heading-how-it-works-dark.svg">
+  <img src="docs/readme/heading-how-it-works-light.svg" alt="How it works" width="100%">
+</picture>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/how-it-works-dark.svg">
+  <img src="docs/readme/how-it-works-light.svg" alt="The source in src/ is compiled again with the original compiler and options, and compared with the original, function by function." width="100%">
+</picture>
 
 A byte-matching decompilation of **Wreckless: The Yakuza Missions (USA)**, PlayStation 2, SLUS-20431, 9 September 2002. The executable has debug info in stabs, so types, names, source files and lines are the originals.
 
 The game's own code is 43 C files of Traveller's Tales. 16 of them were built unoptimised, 27 with `-O2`. Traveller's Tales' library nu2 has types and names only, and isn't part of this project.
-The [European release](https://github.com/lemiur/wreckless-europe-decomp), two days younger, is decompiled as well; its NOTES.md lists the differences.
-The same studio's [The Weakest Link](https://github.com/lemiur/weakest-link-europe-decomp), a year older, is too. The two share a few functions and the library.
+The [European release](https://github.com/Byrgenwerth-Labs/wreckless-europe-decomp), two days younger, is decompiled as well; its NOTES.md lists the differences.
+The same studio's [The Weakest Link](https://github.com/Byrgenwerth-Labs/weakest-link-europe-decomp), a year older, is too. The two share a few functions and the library.
 
 **Progress: finished.** All 458 functions of the game's own code (598,008 bytes) compile to the original's bytes, with all constants and variables.
 
 NOTES.md says how the compiler was found, which odd forms the source has and why, and what isn't known.
 
-No executable, picture, sound or other file of the game is in this repository, and neither is a compiler. You need your own copy of the game. The texts that stand in its code are here, because the source doesn't match without them: names of files, cars and sounds, and messages for the developers.
-They belong to their owners. This is an unofficial project, not connected with the game's developers or publisher.
+<a id="setup"></a>
 
-## Setup
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/heading-setup-dark.svg">
+  <img src="docs/readme/heading-setup-light.svg" alt="Setup" width="100%">
+</picture>
 
 1. Put the disc's `SLUS_204.31` in `orig/`. SHA-1: `f962cecb2a5a1b13059ec02f6e983cd5b008774e`. With the European `SLES_512.02` beside it (SHA-1 `3cd1b97fa6fa64688960ad7b6a91797075eb2c62`), `near` can compare the two; nothing else needs it.
 2. Get two compilers from the release "compilers" of [decompme/compilers](https://github.com/decompme/compilers) and unpack each into a folder of its own under `~/ps2-compilers` in WSL:
@@ -32,7 +63,12 @@ They belong to their owners. This is an unofficial project, not connected with t
 
 You need Python 3.9 or later. `pip install capstone` adds instruction text to the listings.
 
-## Working on a function
+<a id="working-on-a-function"></a>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/readme/heading-working-dark.svg">
+  <img src="docs/readme/heading-working-light.svg" alt="Working on a function" width="100%">
+</picture>
 
 ```
 python tools/show.py HAZE_Update                        # prototype, locals, original source lines and instructions with names
@@ -59,7 +95,21 @@ build/bin/rules                                         # check src/ against the
 A function counts as matched when its length and every instruction are identical, every address points at the same function, variable or constant as in the original, and it declares
 the same static variables. It must also pass the [match] rules (`rules`); until then it is MATCH-PENDING.
 
-## Compiler
+<table>
+<tr>
+<td>
+<details>
+<summary><b>The progress map</b></summary>
+
+<img src="docs/status.svg" alt="Progress map" width="780">
+
+<sub>Left: every function in address order; green is matched, yellow-green is open. Right: every source file, sized by its functions, filled from the bottom with its matched share. `python tools/status_chart.py` redraws it from `config/functions.csv` and `notes/open/`.</sub>
+
+<!-- status:figures -->458 of 458 functions matched (100%), 598,008 of 598,008 bytes (100%).
+
+</details>
+<details>
+<summary><b>Compiler</b></summary>
 
 | | |
 |---|---|
@@ -70,7 +120,9 @@ the same static variables. It must also pass the [match] rules (`rules`); until 
 
 NOTES.md, "The compiler", has the evidence.
 
-## Layout
+</details>
+<details>
+<summary><b>Layout</b></summary>
 
 | Path | |
 |---|---|
@@ -82,14 +134,33 @@ NOTES.md, "The compiler", has the evidence.
 | `docs/idioms.md` | which C gives which instructions |
 | `NOTES.md`, `AGENTS.md` | what is known and what isn't; the source rules |
 
-## Is the comparison to be trusted?
+</details>
+<details>
+<summary><b>Is the comparison to be trusted?</b></summary>
 
 `build/bin/mutate` plants a mistake in the matching functions and compares again. Two rounds (`mutate -s src -n 2 -r 81`) planted 694 mistakes in the finished source (2026-12-25), and 689 of them compiled. 681 were noticed. Each of the other 8 was read, and none is a hole: they compile to the same code, and `rules` reports one of them. NOTES.md lists them.
 
-The self-tests of the tools are in [Hard Hitter Tennis](https://github.com/lemiur/hard-hitter-tennis-decomp), where the tools come from.
+The self-tests of the tools are in [Hard Hitter Tennis](https://github.com/Byrgenwerth-Labs/hard-hitter-tennis-decomp), where the tools come from.
 
-## Not covered
+</details>
+<details>
+<summary><b>Not covered</b></summary>
 
 - The game was never run for this project. What the comments say about it comes from reading the code.
 - There is no link step: functions are compared one by one, and no complete executable is built.
 - nu2, Sony's libraries and the programs of the vector units are not covered.
+
+</details>
+<details>
+<summary><b>Disclaimer</b></summary>
+
+No executable, picture, sound or other file of the game is in this repository, and neither is a compiler. You need your own copy of the game. The texts that stand in its code are here, because the source doesn't match without them: names of files, cars and sounds, and messages for the developers.
+They belong to their owners. This is an unofficial project, not connected with the game's developers or publisher.
+
+Rights holders who have a concern about this repository can write to the e-mail address on
+[the organization's GitHub profile](https://github.com/Byrgenwerth-Labs).
+
+</details>
+</td>
+</tr>
+</table>
