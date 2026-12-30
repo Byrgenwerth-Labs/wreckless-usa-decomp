@@ -4,6 +4,9 @@
 #define ASCII_LOWER(c) (((c) >= 'A' && (c) <= 'Z') ? (c) + ('a' - 'A') : (c))
 #define NEXT_ARG(ap,type) (*(type *)(((ap) = (long *)(ap) + 1), (long *)(ap) - 1))
 
+/* One geometry record per object in this version. The LOD name is a guess. */
+#define GSC_LOD_COUNT 1
+
 int nugscn_generate_colourref = 0;
 float global_windscale = 1.0f;
 float global_windspeed = 1.0f;
@@ -88,27 +91,19 @@ static inline NUCOLOUR32 sceneColour(NUCOLOUR32 colour)
     return out.value;
 }
 
-/* Find the largest squared distance to a corner of the box. */
-static inline float cornerRadius2(NUVEC *lo, NUVEC *hi)
-{
-    float x0 = lo->x * lo->x, x1 = hi->x * hi->x;
-    float y0 = lo->y * lo->y, y1 = hi->y * hi->y;
-    float z0 = lo->z * lo->z, z1 = hi->z * hi->z;
-    float r = x0 + y0 + z0;
+#define GSC_MAX(a,b) ((a) > (b) ? (a) : (b))
 
-    r = MAX(r, x1 + y0 + z0);
-    r = MAX(r, x0 + y1 + z0);
-    r = MAX(r, x1 + y1 + z0);
-    r = MAX(r, x0 + y0 + z1);
-    r = MAX(r, x1 + y0 + z1);
-    r = MAX(r, x0 + y1 + z1);
-    return MAX(r, x1 + y1 + z1);
-}
-
-/* Return the larger of two floats using a strict greater-than test. */
-static inline float maxFloat(float a, float b)
-{
-    return a > b ? a : b;
+/* Test the eight corners, from the origin or from the centre. */
+#define CORNER_DIST2(x, y, z) ((x) * (x) + (y) * (y) + (z) * (z))
+#define BOX_RADIUS2(r2, x0, y0, z0, x1, y1, z1) { \
+    (r2) = CORNER_DIST2(x0, y0, z0); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x1, y0, z0)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x0, y1, z0)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x1, y1, z0)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x0, y0, z1)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x1, y0, z1)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x0, y1, z1)); \
+    (r2) = GSC_MAX((r2), CORNER_DIST2(x1, y1, z1)); \
 }
 
 /* Look up the spline point size, defaulting to a single vector. */
@@ -190,7 +185,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
     unsigned char colour[4], *pal;
     void *storage = NuMemAllocFn(MAX_NATIVE_TEXTURE + GSC_FILE_ALIGN - 1, SCENE_FILE, 674);
     void *native = (void *)NU_ALIGN((unsigned int)storage, GSC_FILE_ALIGN);
-    int count, i, k, imgsize, palsize, size, tid, pad, words;
+    int count, i, j, imgsize, palsize, size, tid, pad, words;
     unsigned int pos;
 
     NuDebugMsgProlog(SCENE_FILE, 677)("Reading texture set header...");
@@ -207,6 +202,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
         tex.width = NuFileReadInt(file);
         tex.height = NuFileReadInt(file);
         tex.mmcnt = NuFileReadInt(file);
+        /* Both palette clears are present, before and after the mip count check. */
         tex.pal = NULL;
         if (tex.mmcnt == 1)
             tex.mmcnt = 0;
@@ -216,8 +212,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
         NuFileRead(file, tex.bits, imgsize);
         palsize = NuTexPalSize(tex.type);
         if (palsize) {
-            int j = 0;
-
+            j = 0;
             tex.pal = NuMemAllocFn(palsize, SCENE_FILE, 717);
             NuFileRead(file, tex.pal, palsize);
             pal = (unsigned char *)tex.pal;
@@ -248,7 +243,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
         pad = NU_ALIGN(pos, GSC_FILE_ALIGN) - pos - sizeof(int);
         NuFileWriteInt(fhout, pad);
         words = pad / 4;
-        for (k = 0; k < words; k++)
+        for (j = 0; j < words; j++)
             NuFileWriteInt(fhout, 0);
         NuFileWrite(fhout, native, size);
         NuTexDestroy(tid);
@@ -400,8 +395,7 @@ static void CvtNuIFFGeomDef(NUFILE file)
         refs = NuMemAllocFn(GSC_COLOUR_BYTES, SCENE_FILE, 1050);
         NuCvtGeoBeginColourRef(refs);
     }
-    /* Single-iteration loop preserved from the original object converter (guess). */
-    for (lod = 0; lod < 1; lod++) {
+    for (lod = 0; lod < GSC_LOD_COUNT; lod++) {
         type = NuFileReadInt(file);
         NuFileWriteInt(fhout, type);
         nugscn_gobj_min.x = GSC_EXTREME;
@@ -1306,12 +1300,11 @@ static void ReadObjSet(NUFILE file)
         NuFileReadInt(file);
         NuFileReadInt(file);
         NuFileReadInt(file);
-        obj = sceneAlloc(sizeof(NUGOBJ), 4);
+        obj = sceneAlloc(GSC_LOD_COUNT * sizeof(NUGOBJ), 4);
         gscene->gobjs[i] = obj;
-        memset(obj, 0, sizeof(*obj));
+        memset(obj, 0, GSC_LOD_COUNT * sizeof(*obj));
         obj->flags = flags;
-        /* Single-iteration loop preserved from the original loader (guess). */
-        for (lod = 0; lod < 1; lod++, obj++) {
+        for (lod = 0; lod < GSC_LOD_COUNT; lod++, obj++) {
             obj->type = NuFileReadInt(file);
             switch (obj->type) {
             case NUGOBJ_MESH:
@@ -1383,43 +1376,16 @@ static void ReadObjSet(NUFILE file)
             obj->cntr.x = (obj->min.x + obj->max.x) * 0.5f;
             obj->cntr.y = (obj->min.y + obj->max.y) * 0.5f;
             obj->cntr.z = (obj->min.z + obj->max.z) * 0.5f;
-            obj->r2 = obj->min.x * obj->min.x + obj->min.y * obj->min.y + obj->min.z * obj->min.z;
-            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->min.y * obj->min.y + obj->min.z * obj->min.z);
-            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->max.y * obj->max.y + obj->min.z * obj->min.z);
-            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->max.y * obj->max.y + obj->min.z * obj->min.z);
-            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->min.y * obj->min.y + obj->max.z * obj->max.z);
-            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->min.y * obj->min.y + obj->max.z * obj->max.z);
-            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->max.y * obj->max.y + obj->max.z * obj->max.z);
-            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->max.y * obj->max.y + obj->max.z * obj->max.z);
+            BOX_RADIUS2(obj->r2, obj->min.x, obj->min.y, obj->min.z,
+                        obj->max.x, obj->max.y, obj->max.z);
             obj->r = NuFsqrt(obj->r2);
-            obj->cntr_r2 = (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
-                         + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
-                         + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z);
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
-                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
-                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
-                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
-                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
-                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
-                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
-                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
-                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
-                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
-                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
-                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
-                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
-            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
-                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
-                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
+            BOX_RADIUS2(obj->cntr_r2,
+                        obj->min.x - obj->cntr.x, obj->min.y - obj->cntr.y, obj->min.z - obj->cntr.z,
+                        obj->max.x - obj->cntr.x, obj->max.y - obj->cntr.y, obj->max.z - obj->cntr.z);
             obj->cntr_r = NuFsqrt(obj->cntr_r2);
         }
-        gscene->gobjs[i]->focolourref = NULL;
         gscene->gobjs[i]->colourref = NULL;
+        gscene->gobjs[i]->focolourref = NULL;
         if (colours == 1) {
             gscene->gobjs[i]->colourref_size = NuFileReadInt(file);
             NuFileReadInt(file);
@@ -1945,16 +1911,18 @@ static void WindDirection(float *x, float *z, NUINSTANCE *instance)
     float scale = instance->windscale / WIND_RANGE * global_windscale;
     float speed = instance->windspeed / WIND_RANGE * global_windspeed;
     float phase, time;
+    float x1, x2, z1, z2;
 
     NuRandSeed((unsigned int)instance->windspeed);
     phase = NuRandFloat() * WIND_PI * 2.0f;
     time = NuRndrGlobalFrameCount() * speed + phase;
-    *x = (SIN16(time * NU_ANGLES_PER_RAD) +
-          SIN16(time * 2.1f * NU_ANGLES_PER_RAD) * 0.5f +
-          SIN16(time * 4.2f * NU_ANGLES_PER_RAD) * 0.25f) * scale;
-    *z = (COS16((int)(time * 1.1f * NU_ANGLES_PER_RAD)) +
-          COS16((int)(time * 2.3f * NU_ANGLES_PER_RAD)) * 0.5f +
-          COS16((int)(time * 4.4f * NU_ANGLES_PER_RAD)) * 0.25f) * scale;
+
+    x1 = SIN16(time * 2.1f * NU_ANGLES_PER_RAD) * 0.5f;
+    x2 = SIN16(time * 4.2f * NU_ANGLES_PER_RAD) * 0.25f;
+    z1 = COS16((int)(time * 2.3f * NU_ANGLES_PER_RAD)) * 0.5f;
+    z2 = COS16((int)(time * 4.4f * NU_ANGLES_PER_RAD)) * 0.25f;
+    *x = (SIN16(time * NU_ANGLES_PER_RAD) + x1 + x2) * scale;
+    *z = (COS16((int)(time * 1.1f * NU_ANGLES_PER_RAD)) + z1 + z2) * scale;
 }
 
 #define SPLINE_START_COLOUR COLOUR32(0, 0, 255, 255U)

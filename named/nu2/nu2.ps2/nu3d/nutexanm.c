@@ -287,14 +287,21 @@ static inline void initProgram(NUTEXANIMPROG *prog)
     }
 }
 
+/* Advance the buffer cursor past the last instruction. */
+static inline VARIPTR scriptEnd(NUTEXANIMPROG *prog)
+{
+    VARIPTR next;
+    next.s16 = &prog->code[prog->eop];
+    return next;
+}
+
 /* Assemble a text script, resolve forward references and link it into the list. */
 NUTEXANIMPROG *NuTexAnimProgReadScript(VARIPTR *buffer, char *file)
 {
+    VARIPTR work;
     NUTEXANIMPROG *prog;
     NUFPAR *parser;
-    VARIPTR work;
-    short *end;
-    int len, id;
+    int len;
 
     if (buffer) {
         work = *buffer;
@@ -313,16 +320,16 @@ NUTEXANIMPROG *NuTexAnimProgReadScript(VARIPTR *buffer, char *file)
         parprog = prog;
         while (NuFParGetLine(parser)) {
             len = NuFParGetWord(parser);
-            if (len && !NuFParInterpretWord(parser) && parser->wbuff[0] &&
-                parser->wbuff[len-1] == ':') {
-                parser->wbuff[len-1] = 0;
-                id = localLabel(parser->wbuff);
-                nta_labels[id] = parprog->eop;
+            if (len && !NuFParInterpretWord(parser) && parser->wbuff[0]) {
+                if (parser->wbuff[len-1] == ':') {
+                    parser->wbuff[len-1] = 0;
+                    nta_labels[localLabel(parser->wbuff)] = parprog->eop;
+                }
             }
         }
-        end = &prog->code[prog->eop];
+        work = scriptEnd(prog);
         if (buffer)
-            buffer->s16 = end;
+            *buffer = work;
         NuFParDestroy(parser);
         NuTexAnimProgAssembleEnd(prog);
         prog->succ = sys_progs;

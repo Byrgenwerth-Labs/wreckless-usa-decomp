@@ -423,7 +423,7 @@ void SOUND_Resume(void);
 
 /* Game library */
 extern NUVEC ShadNorm;
-short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGSCENE *scene, int flags);
+short *terraininit(int situation, VARIPTR *buffer, int a, int b, char *name, NUGSCENE *scene, int flags);
 void TerrainSetCur(void *terrain);
 void TerrainPlatformNewUpdate(void);
 void TerrainPlatformOldUpdate(void);

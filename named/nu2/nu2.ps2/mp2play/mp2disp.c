@@ -2,10 +2,14 @@
 
 #define MP2DISP_FILE "..\\nu2.ps2\\mp2play\\mp2disp.c"
 
-#define DISP_WIDTH PS2_REZ_W
 #define bound(val, x) ((((val) + (x) - 1) / (x)) * (x))
 
 #define GS_TEX_BASE 0x2500
+#define GS_PRIM_SPRITE 6
+#define GS_ORIGIN 2048
+#define MB_SIDE 16
+#define MB_BYTES (MB_SIDE * MB_SIDE * 4)
+#define MB_QWC (MB_BYTES / 16)
 
 /* Display state shared with the VBlank and GIF interrupt handlers. */
 volatile int isCountVblank = 0;
@@ -54,11 +58,11 @@ void clearGsMem(int r, int g, int b, int disp_width)
 
     sceGifPkOpenGifTag(&packet, *(u_long128 *)giftag);
     sceGifPkAddGsAD(&packet, SCE_GS_PRIM,
-        SCE_GS_SET_PRIM(6, 0, 0, 0, 0, 0, 0, 0, 0));
+        SCE_GS_SET_PRIM(GS_PRIM_SPRITE, 0, 0, 0, 0, 0, 0, 0, 0));
     sceGifPkAddGsAD(&packet, SCE_GS_RGBAQ,
         SCE_GS_SET_RGBAQ(r, g, b, 0, 0));
     sceGifPkAddGsAD(&packet, SCE_GS_XYZ2,
-        SCE_GS_SET_XYZ2(0 << 4, 0 << 4, 0));
+        SCE_GS_SET_XYZ2(0, 0, 0));
     sceGifPkAddGsAD(&packet, SCE_GS_XYZ2,
         SCE_GS_SET_XYZ2(MAX_WIDTH << 4, (MAX_HEIGHT * 5) << 4, 0));
     sceGifPkCloseGifTag(&packet);
@@ -91,13 +95,13 @@ void setImageTag(u_int *tags, void *image, int index, int image_w, int image_h)
     int mby = image_h >> 4;
     int disp_width;
     int disp_height;
-    u_int tbp = GS_TEX_BASE;
-    u_int tbw = bound(MAX_WIDTH, 64) / 64;
-    u_int psm = SCE_GS_PSMCT32;
-    u_int tw = 10;
-    u_int th = 10;
-    u_int tcc = 0;
-    u_int tfx = 1;
+    int tbp = GS_TEX_BASE;
+    int tbw = bound(MAX_WIDTH, 64) / 64;
+    int psm = SCE_GS_PSMCT32;
+    int tw = 10;
+    int th = 10;
+    int tcc = 0;
+    int tfx = 1;
     int i;
     int j;
 
@@ -110,7 +114,7 @@ void setImageTag(u_int *tags, void *image, int index, int image_w, int image_h)
         sceGifPkOpenGifTag(&packet, *(u_long128 *)giftag);
         sceGifPkAddGsAD(&packet, SCE_GS_BITBLTBUF,
             SCE_GS_SET_BITBLTBUF(0, 0, 0, tbp, tbw, psm));
-        sceGifPkAddGsAD(&packet, SCE_GS_TRXREG, SCE_GS_SET_TRXREG(16, 16));
+        sceGifPkAddGsAD(&packet, SCE_GS_TRXREG, SCE_GS_SET_TRXREG(MB_SIDE, MB_SIDE));
         sceGifPkCloseGifTag(&packet);
 
         for (i = 0; i < mbx; i++) {
@@ -121,16 +125,16 @@ void setImageTag(u_int *tags, void *image, int index, int image_w, int image_h)
 
                 sceGifPkOpenGifTag(&packet, *(u_long128 *)giftag);
                 sceGifPkAddGsAD(&packet, SCE_GS_TRXPOS,
-                    SCE_GS_SET_TRXPOS(0, 0, 16 * i, 16 * j, 0));
+                    SCE_GS_SET_TRXPOS(0, 0, MB_SIDE * i, MB_SIDE * j, 0));
                 sceGifPkAddGsAD(&packet, SCE_GS_TRXDIR, SCE_GS_SET_TRXDIR(0));
                 sceGifPkCloseGifTag(&packet);
 
                 pTag = (u_long *)sceGifPkReserve(&packet, 4);
-                pTag[0] = SCE_GIF_SET_TAG(4 * 16, 0, 0, 0, SCE_GIF_IMAGE, 0);
+                pTag[0] = SCE_GIF_SET_TAG(MB_QWC, 0, 0, 0, SCE_GIF_IMAGE, 0);
                 pTag[1] = 0;
 
-                sceGifPkRef(&packet, (u_long128 *)DmaAddr(image), 4 * 16, 0, 0, 0);
-                image = (u_char *)image + 16 * 16 * 4;
+                sceGifPkRef(&packet, (u_long128 *)DmaAddr(image), MB_QWC, 0, 0, 0);
+                image = (u_char *)image + MB_BYTES;
             }
         }
     }
@@ -141,9 +145,9 @@ void setImageTag(u_int *tags, void *image, int index, int image_w, int image_h)
     tex.y = 8;
 
     disp_width = PS2_REZ_W;
-    poly.x = (2048 - (disp_width >> 1)) << 4;
+    poly.x = (GS_ORIGIN - (disp_width >> 1)) << 4;
     disp_height = PS2_REZ_H * 2;
-    poly.y = (2048 - (disp_height / 4)) << 4;
+    poly.y = (GS_ORIGIN - (disp_height / 4)) << 4;
     poly.w = disp_width << 4;
     poly.h = (disp_height >> 1) << 4;
 
@@ -156,7 +160,7 @@ void setImageTag(u_int *tags, void *image, int index, int image_w, int image_h)
     sceGifPkAddGsAD(&packet, SCE_GS_TEX0_1,
         SCE_GS_SET_TEX0_1(tbp, tbw, psm, tw, th, tcc, tfx, 0, 0, 0, 0, 0));
     sceGifPkAddGsAD(&packet, SCE_GS_PRIM,
-        SCE_GS_SET_PRIM(6, 0, 1, 0, 0, 0, 1, 0, 0));
+        SCE_GS_SET_PRIM(GS_PRIM_SPRITE, 0, 1, 0, 0, 0, 1, 0, 0));
     sceGifPkAddGsAD(&packet, SCE_GS_UV,
         SCE_GS_SET_UV(tex.x, tex.y));
     sceGifPkAddGsAD(&packet, SCE_GS_XYZ2,
@@ -195,7 +199,7 @@ void vblankHandler(void)
         sceGsSetHalfOffset(
             (oddeven & 1) ? (sceGsDrawEnv1 *)UncachedAddr(&playvideo_db.draw1)
                           : (sceGsDrawEnv1 *)UncachedAddr(&playvideo_db.draw0),
-            2048, 2048, oddeven ^ 1);
+            GS_ORIGIN, GS_ORIGIN, oddeven ^ 1);
 
         if (oddeven == 0 && tag->status == VOBUF_STATUS_FULL) {
             sceGsSwapDBuff(&playvideo_db, 0);
@@ -229,7 +233,8 @@ void endDisplay(void)
     frd = 0;
 }
 
-/* GIF DMAC end-of-transfer handler that releases a completed video output frame and exits the interrupt. */
+/* Release a frame after the final GIF transfer. ExitHandler uses the original
+ * interrupt exit assembly to synchronize writes and re-enable interrupts. */
 int handler_endimage(int ca)
 {
     if (isFrameEnd) {

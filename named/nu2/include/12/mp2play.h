@@ -101,6 +101,7 @@
 
 #define N_VOBUF 2
 #define N_GSBUF 2
+#define VO_TAG_HEADER_SIZE 0x40 /* Offset of the first field packet (our name). */
 #define VO_TAG_SIZE 0x99c0 /* 0x26700 bytes per field tag buffer; our name */
 
 #define VIBUF_SIZE 256
@@ -278,7 +279,7 @@ typedef struct {
 /* GS image transfer DMA tag buffer for both fields (0x4ce40 bytes). */
 typedef struct {
     int status;
-    int dummy[15];
+    u_char padding[VO_TAG_HEADER_SIZE - sizeof(int)];
     u_int v[N_GSBUF][VO_TAG_SIZE];
 } VoTag;
 
@@ -449,10 +450,10 @@ int viBufPutTs(ViBuf *f, TimeStamp *ts);
 int viBufGetTs(ViBuf *f, TimeStamp *ts);
 int viBufCount(ViBuf *f);
 void voBufCreate(VoBuf *f, VoData *data, VoTag *tag, int size);
-void voBufDelete(VoBuf *f);
 void voBufReset(VoBuf *f);
 int voBufIsFull(VoBuf *f);
 VoData *voBufGetData(VoBuf *f);
+void voBufDelete(VoBuf *f);
 int voBufIsEmpty(VoBuf *f);
 VoTag *voBufGetTag(VoBuf *f);
 void voBufIncCount(VoBuf *f);

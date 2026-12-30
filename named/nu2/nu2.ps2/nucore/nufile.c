@@ -981,7 +981,6 @@ static int NuDatFileFindTree(NUDATHDR *dat, char *name)
 NUFILE NuDatFileOpen(NUDATHDR *dat, char *name, NUFILEMODE mode)
 {
     int slot, index, pos;
-    NUFILE file;
 
     if (mode != NUFILE_READ || dat->dfhandle)
         return 0;
@@ -1005,10 +1004,9 @@ NUFILE NuDatFileOpen(NUDATHDR *dat, char *name, NUFILEMODE mode)
                 } while (pos < 0);
 
                 datfiles[slot].used = 1;
-                file = slot + NUFILE_DAT_BASE;
-                dat->dfhandle = file;
+                dat->dfhandle = slot + NUFILE_DAT_BASE;
                 NuDebugMsgProlog(NUFILE_SOURCE, 2125)("NuDatFileOpen - opened %s", name);
-                return file;
+                return slot + NUFILE_DAT_BASE;
             } else {
                 NuDebugMsgProlog(NUFILE_SOURCE, 2129)("NuDatFileOpen - File %s not found in datfile", name);
                 return 0;

@@ -3,13 +3,70 @@
 
 #include "nu2.h"
 
-/* Names for terrain records and fields below are ours (not in types.h). */
+/* The names for the terrain records and fields in this header are ours. */
 
 /* Our name for the flags copied as one word from a terrain entry. */
 typedef struct {
     unsigned int rotating : 1;
     unsigned int reserved : 31;
 } TerItemFlags;
+
+/* Our names for terrain file and scan constants. */
+#define TER_WALL_MAGIC 0x12345678
+#define TER_WALL_NO_BOUNDS 2147483648.0f
+#define TER_MAX_ITEMS 2048
+#define TER_MAX_PLATFORMS 180
+#define TER_PLATFORM_CELL 256
+#define TER_PICKUP_IDS 128
+#define TER_PICKUP_SLOTS 32
+#define TER_GRID_SIDE 7
+#define TER_MAX_TRACKS 4
+#define TER_MAX_CALLBACKS 8
+#define TER_MAX_SPHERES 16
+#define TER_MAX_GRID_ENTRIES 4096
+#define TER_MAX_ACTIVE_PLATFORMS 72
+#define TER_MAX_WALL_SEGMENTS 64
+#define TER_MAX_TEMP_PLATFORMS 16
+#define TER_CHUNK_WALL 2
+#define TER_CHUNK_CRASH 3
+#define TER_POLY_SCAN_MASK 0x40
+#define TER_POLY_CRUSH_MASK 0x80
+#define TER_SCAN_RANGE 0
+#define TER_SCAN_SWEPT 1
+#define TER_PLATFORM_SCRATCH_BYTES 0xd0
+#define TER_SCAN_SLOTS 512
+#define TER_SCAN_LIMIT (TER_SCAN_SLOTS - 3)
+#define TER_SCAN_RESERVE 100
+#define TER_CACHE_SLOTS 16
+#define TER_CACHE_LIFETIME 8
+#define TER_CACHE_REFRESH_AGE 6
+#define TER_TRIANGLE_THRESHOLD 65535.0f
+#define TER_DEBUG_POLY_MARK 0x6f
+#define TER_WALL_GROUP_SIZE 16
+#define TER_NO_HEIGHT 2000000.0f
+#define TER_SINGLE_TRIANGLE 65536.0f
+
+/* TerInfo.hitType combines the contact kind with an initial overlap bit. */
+#define TER_HIT_NONE 0
+#define TER_HIT_FACE 1
+#define TER_HIT_EDGE 2
+#define TER_HIT_VERTEX 3
+#define TER_HIT_SPHERE 4
+#define TER_HIT_KIND_MASK 0xf
+#define TER_HIT_OVERLAP 0x10
+
+/* Edges in TerrainPolyEdge are ordered pairs of polygon vertex indices. */
+#define TER_EDGE_01 1
+#define TER_EDGE_12 2
+#define TER_EDGE_20 3
+#define TER_EDGE_13 4
+#define TER_EDGE_32 5
+
+/* Bits accumulated in terrhitflags during a movement step. */
+#define TER_CONTACT_WALL 1
+#define TER_CONTACT_GROUND 2
+#define TER_CONTACT_SPHERE 4
+#define TER_CONTACT_NONPLATFORM_WALL 0x10
 
 typedef struct {
     int hdrOffset;          /* 0x00: offset to TerFileHeader in 16-bit halfwords */
@@ -33,19 +90,22 @@ typedef struct {
     TerFileEntry entries[1];/* 0x04 */
 } TerFileHeader;
 
-/* Preceded in memory by a next-node pointer (reusing the 0x12345678 magic word). */
+/* A link replaces the magic word just before the segment count. */
 typedef struct TerWallSpline {
     unsigned short count;   /* 0x00: number of segments */
     short pad02;            /* 0x02 */
     NUVEC pts[1];           /* 0x04: 2D XZ points; y holds chunk bounds or 2^31 sentinel */
 } TerWallSpline;
 
+/* Our name for the link word immediately preceding a wall spline. */
+typedef union {
+    int magic;
+    TerWallSpline *next;
+} TerWallLink;
+
 typedef struct {
-    union {
-        int magic;          /* 0x00: 0x12345678 in file */
-        void *next;         /* 0x00: linked-list pointer after load */
-    } link;
-    TerWallSpline spline;   /* 0x04 */
+    TerWallLink link;
+    TerWallSpline spline;
 } TerWallSplineChunk;
 
 typedef struct {
@@ -57,6 +117,17 @@ typedef struct {
     float maxZ;             /* 0x10 */
 } TerGroup;                 /* 0x14 bytes */
 
+/* Our name for the four attributes that travel together in a scaled polygon. */
+typedef union {
+    struct {
+        unsigned char surface;
+        unsigned char extra;
+        unsigned char flags2;
+        unsigned char flags3;
+    } bytes;
+    int word;
+} TerPolyAttr;
+
 typedef struct {
     float minX;             /* 0x00 */
     float maxX;             /* 0x04 */
@@ -66,10 +137,7 @@ typedef struct {
     float maxZ;             /* 0x14 */
     NUVEC v[4];             /* 0x18 */
     NUVEC norm[2];          /* 0x48 */
-    unsigned char surface;  /* 0x60 */
-    unsigned char extra;    /* 0x61 */
-    unsigned char flags2;   /* 0x62 */
-    unsigned char flags3;   /* 0x63 */
+    TerPolyAttr attr;       /* 0x60 */
 } TerPoly;                  /* 0x64 bytes */
 
 typedef enum {
@@ -93,7 +161,7 @@ typedef struct {
 typedef struct {
     NUMTX oldMtx;           /* 0x00 */
     NUMTX *mtx;             /* 0x40 */
-    void *callback;         /* 0x44 */
+    NUMTX *mtx44;           /* 0x44: second matrix pointer (guess), only cleared here */
     short terrIdx;          /* 0x48 */
     short instId;           /* 0x4a */
     unsigned int flag0 : 1; /* 0x4c */
@@ -101,11 +169,11 @@ typedef struct {
     unsigned int pad4c : 30;/* 0x4c */
     short bounceCnt;        /* 0x50 */
     short pad52;            /* 0x52 */
-    float field54;          /* 0x54: bounce force */
-    float field58;          /* 0x58: bounce displacement */
-    float field5c;          /* 0x5c: bounce velocity */
-    float field60;          /* 0x60: bounce spring constant */
-    float field64;          /* 0x64: bounce damping */
+    float bounceForce;      /* 0x54: bounce force (guess) */
+    float bounceOffset;     /* 0x58: bounce displacement (guess) */
+    float bounceVelocity;   /* 0x5c: bounce velocity (guess) */
+    float bounceSpring;     /* 0x60: bounce spring constant (guess) */
+    float bounceDamping;    /* 0x64: bounce damping (guess) */
     NUINSTFLAGS *instFlags; /* 0x68 */
 } TerPlatform;              /* 0x6c bytes */
 
@@ -124,13 +192,13 @@ typedef struct {
 } TerGridCell;              /* 0x14 bytes */
 
 typedef struct {
-    char *field00;          /* 0x00: tracked object groundFlags pointer / ID (guess) */
+    char *trackId;          /* 0x00: tracked object groundFlags pointer / ID (guess) */
     short platIdx;          /* 0x04: platform instance index (guess) */
     unsigned short flags;   /* 0x06: tracking flags (bit 0 = on platform) (guess) */
-    short field08;          /* 0x08: platform contact timer (guess) */
-    short field0a;          /* 0x0a: wall contact timer (guess) */
+    short platformTimer;    /* 0x08: platform contact timer (guess) */
+    short wallTimer;        /* 0x0a: wall contact timer (guess) */
     NUVEC wallNorm;         /* 0x0c: last wall impact normal (guess) */
-} TerUnk18;                 /* 0x18 bytes */
+} TerTrackInfo;             /* 0x18 bytes */
 
 typedef union {
     int val;
@@ -145,40 +213,40 @@ typedef union {
 typedef struct {
     NUVEC pos;              /* 0x00 */
     char pad0c[0x0c];       /* 0x0c */
-    short field18;          /* 0x18: cache age/TTL counter */
+    short age;              /* 0x18: remaining cache lifetime (guess) */
     short pad1a;            /* 0x1a */
-    int field1c;            /* 0x1c: first header word of 512-slot scan buffer */
-    TerScanSlot polys[511]; /* 0x20 */
-} TerUnk81c;                /* 0x81c bytes */
+    int firstHeader;        /* 0x1c: first packed count and item index */
+    TerScanSlot polys[TER_SCAN_SLOTS - 1]; /* 0x20 */
+} TerScanCache;             /* 0x81c bytes */
 
 typedef struct {
     TerItem *items;             /* 0x0000 */
-    TerPlatform platforms[180]; /* 0x0004 */
-    short activePlats[72];      /* 0x4bf4 */
+    TerPlatform platforms[TER_MAX_PLATFORMS]; /* 0x0004 */
+    short activePlats[TER_MAX_ACTIVE_PLATFORMS]; /* 0x4bf4 */
     int numActivePlats;         /* 0x4c84 */
     NUVEC camMin;               /* 0x4c88 */
     NUVEC camMax;               /* 0x4c94 */
-    void *wallSplines;          /* 0x4ca0 */
+    TerWallSpline *wallSplines; /* 0x4ca0 */
     short numTerr;              /* 0x4ca4 */
     short version;              /* 0x4ca6 */
     int numGridEntries;         /* 0x4ca8 */
-    int field4cac;              /* 0x4cac */
-    short delPlatIds[16];       /* 0x4cb0 */
-    TerUnk18 unk4cd0[4];        /* 0x4cd0 */
-    TerGridCell cells[257];     /* 0x4d30 */
+    int numDelPlats;            /* 0x4cac */
+    short delPlatIds[TER_MAX_TEMP_PLATFORMS];       /* 0x4cb0 */
+    TerTrackInfo tracks[TER_MAX_TRACKS]; /* 0x4cd0 */
+    TerGridCell cells[TER_PLATFORM_CELL + 1]; /* 0x4d30 */
     int minY;                   /* 0x6144 */
     int numCells;               /* 0x6148 */
-    short gridIndices[4096];    /* 0x614c */
-    TerUnk81c unk814c[17];      /* 0x814c */
+    short gridIndices[TER_MAX_GRID_ENTRIES]; /* 0x614c */
+    TerScanCache scanCache[TER_CACHE_SLOTS + 1]; /* 0x814c */
 } TerrainData;                  /* 0x10b28 bytes */
 
 typedef struct {
     TerItem *items;             /* 0x000 */
     TerItem *instItems;         /* 0x004 */
     int numTerr;                /* 0x008 */
-    short idMap[128];           /* 0x00c */
-    TerPlatform platforms[32];  /* 0x10c */
-    void *wallSplines;          /* 0xe8c */
+    short idMap[TER_PICKUP_IDS]; /* 0x00c */
+    TerPlatform platforms[TER_PICKUP_SLOTS];  /* 0x10c */
+    TerWallSpline *wallSplines; /* 0xe8c */
 } TerrainPickupData;
 
 /* Our name for a collision sphere entry in SphereData. */
@@ -196,7 +264,7 @@ typedef struct {
     unsigned char scanMode;     /* 0x30: scan bounds mode (1=tight AABB, else=sphere range) (guess) */
     unsigned char wallHit;      /* 0x31: steep/wall flag of hit triangle (guess) */
     short field32;              /* 0x32: unknown short copied in TerrainPlatformEmbedded (guess) */
-    float field34;              /* 0x34: unknown float copied in TerrainPlatformEmbedded (guess) */
+    float minMove;          /* 0x34: movement threshold (guess) */
     float moveXZLen;            /* 0x38: horizontal movement length in XZ (guess) */
     char *trackId;              /* 0x3c: groundFlags pointer / object ID for CurTrackInfo tracking (guess) */
     float rotX;                 /* 0x40 */
@@ -228,7 +296,7 @@ typedef struct {
     char padcc[0x18];           /* 0xcc */
     NUVEC rotV[4];              /* 0xe4 */
     char pad114[0x1c];          /* 0x114 */
-    TerScanSlot scanBuf[512];   /* 0x130 */
+    TerScanSlot scanBuf[TER_SCAN_SLOTS];   /* 0x130 */
 } TerInfo;                      /* 0x930 bytes */
 
 extern int nufile_buffering_enabled;
@@ -263,30 +331,31 @@ extern int TerrShapeAdjCnt;
 extern TerrainData *CurTerr;
 extern TerrainPickupData *PickupTerr;
 extern int PlatCodeCallback;
-extern TerPlatCallback PlatCallback[8];
+extern TerPlatCallback PlatCallback[TER_MAX_CALLBACKS];
 extern int cntrots;
-extern NUVEC WallSplList[128];
+extern NUVEC WallSplList[2 * TER_MAX_WALL_SEGMENTS];
 extern int WallSplCount;
 extern TerInfo *TerI;
 extern TerPoly *ScaleTerrain;
 extern TerPoly ScaleTerrainT1[];
 extern TerPoly ScaleTerrainT2[];
 extern TerScanSlot *TempStackPtr;
-extern TerScanSlot TempScanStack[];
-#define TEMP_STACK_SIZE 4096 /* our name and size (guess) */
-extern TerScanSlot TempStack[TEMP_STACK_SIZE]; /* our name and size (guess) */
+/* TempScanStack occupies 8192 bytes. Using its end as the polygon limit is a guess.
+ * Both handle builders compare against a later address in the executable. */
+#define TEMP_STACK_SIZE 2048
+extern TerScanSlot TempScanStack[TEMP_STACK_SIZE];
 extern NUMTX tertempmat;
 extern NUVEC4 tertempvec4;
 extern TerScanSlot *TerrOverRideScan;
 extern int TerrPlatDis;
 extern int PlatCrush;
 extern int plathitid;
-extern TerSphere SphereData[];
+extern TerSphere SphereData[TER_MAX_SPHERES];
 extern TerPoly TerrPolyInfo;
 extern int TerrPolyObj;
 extern int terrhitflags;
 extern float wallover;
-extern TerUnk18 *CurTrackInfo;
+extern TerTrackInfo *CurTrackInfo;
 extern NUVEC TerrWallNorm;
 extern NUVEC PlatImpactNorm;
 extern TerPoly PlatImpactTer;
@@ -398,8 +467,8 @@ void FullReflect(NUVEC *norm, NUVEC *src, NUVEC *dst);
 void TerrFlush(void);
 void DrawMSitu(int itemIdx);
 int InsideLineF(float px, float py, float x1, float y1, float x2, float y2);
-TerUnk18 *ScanTerrId(void *id);
-TerUnk18 *AllocTerrId(void);
+TerTrackInfo *ScanTerrId(void *id);
+TerTrackInfo *AllocTerrId(void);
 NUVEC TerCrossProduct(NUVEC *a, NUVEC *b);
 int FullDeflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst);
 void FullDeflectSize(NUVEC *norm, NUVEC *src, NUVEC *dst);

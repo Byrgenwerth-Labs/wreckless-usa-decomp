@@ -2,6 +2,13 @@
 
 #define PORTAL_FILE "..\\nu2.ps2\\nu3d\\nuportal.c"
 
+#define MAX_FRUSTRA 16
+#define PORTAL_COLOUR 0xffff00ff
+#define VIEW_FRUSTRUM_COLOUR 0xffff0000
+#define CLIPPED_PORTAL_COLOUR 0xff0000ff
+#define PORTAL_WINDOW_COLOUR 0xff00
+#define INSTANCE_BOUNDS_COLOUR 0x00400000
+
 extern int draw_portals;
 extern int portals_enabled;
 extern int portal_inst;
@@ -19,9 +26,8 @@ extern NUMTX *local_view_mtx;
 extern short camera_roomid;
 extern float first_dot[];
 
-/* Inline copy of NuRoomContainsPoint (emitted out-of-line at the end of nuportal.c):
- * tests whether pos lies on the inside (<= 0) of all bounding planes of room. */
-static __inline__ int nuRoomContainsPointInline(NUROOM *room, NUVEC *pos)
+/* Return 1 if pos lies on the inside (<= 0) of all bounding planes of room, else 0. */
+inline int NuRoomContainsPoint(NUROOM *room, NUVEC *pos)
 {
     short i;
     float dist;
@@ -57,7 +63,7 @@ NUFRUSTRUM *NuFrustrumAllocate(int nplanes)
     }
     frustrum->nplanes = nplanes;
     frustra[(*nfrustra)++] = frustrum;
-    if (*nfrustra >= 16) {
+    if (*nfrustra >= MAX_FRUSTRA) {
         NuErrorProlog(PORTAL_FILE, 122)("Portal max frustra exceeded.");
     }
     return frustrum;
@@ -83,7 +89,7 @@ void drawPortal(NUPORTAL *portal, NUROOM *room, NUCOLOUR32 colour)
         p0 = &portal->points[i];
         p1 = &portal->points[(i + 1) % portal->npoints];
         NuVecSub(&dir, p0, p1);
-        NuRndrLine3dDbg(p0->x, p0->y, p0->z, p1->x, p1->y, p1->z, 0xffff00ff);
+        NuRndrLine3dDbg(p0->x, p0->y, p0->z, p1->x, p1->y, p1->z, PORTAL_COLOUR);
     }
 
     for (i = 0; i < portal->npoints; i++) {
@@ -99,7 +105,7 @@ void drawPortal(NUPORTAL *portal, NUROOM *room, NUCOLOUR32 colour)
         }
         NuRndrLine3dDbg(best.x, best.y, best.z,
                         portal->points[i].x, portal->points[i].y, portal->points[i].z,
-                        0xffff00ff);
+                        PORTAL_COLOUR);
     }
 }
 
@@ -178,9 +184,9 @@ void drawViewFrustrum(void)
         p0 = &pts[i];
         p1 = &pts[(i + 1) % 4];
         NuRndrLine3dDbg(world_campos.x, world_campos.y, world_campos.z,
-                        p0->x, p0->y, p0->z, 0xffff0000);
+                        p0->x, p0->y, p0->z, VIEW_FRUSTRUM_COLOUR);
         NuRndrLine3dDbg(p0->x, p0->y, p0->z,
-                        p1->x, p1->y, p1->z, 0xffff0000);
+                        p1->x, p1->y, p1->z, VIEW_FRUSTRUM_COLOUR);
     }
 }
 
@@ -201,7 +207,7 @@ void drawClippedPortal(NUPORTAL *portal, NUROOM *room, NUVEC *min, NUVEC *max, N
         return;
     }
 
-    drawSquare(min, max, 0xff00);
+    drawSquare(min, max, PORTAL_WINDOW_COLOUR);
 
     NuCameraRayCast(&rays[0], min->x, min->y);
     NuCameraRayCast(&rays[1], min->x, max->y);
@@ -216,7 +222,7 @@ void drawClippedPortal(NUPORTAL *portal, NUROOM *room, NUVEC *min, NUVEC *max, N
         p0 = &pts[i];
         p1 = &pts[(i + 1) % 4];
         NuRndrLine3dDbg(p0->x, p0->y, p0->z,
-                        p1->x, p1->y, p1->z, 0xff0000ff);
+                        p1->x, p1->y, p1->z, CLIPPED_PORTAL_COLOUR);
     }
 
     for (i = 0; i < 4; i++) {
@@ -230,7 +236,7 @@ void drawClippedPortal(NUPORTAL *portal, NUROOM *room, NUVEC *min, NUVEC *max, N
             }
         }
         NuRndrLine3dDbg(best.x, best.y, best.z,
-                        pts[i].x, pts[i].y, pts[i].z, 0xff0000ff);
+                        pts[i].x, pts[i].y, pts[i].z, CLIPPED_PORTAL_COLOUR);
     }
 }
 
@@ -249,7 +255,7 @@ short NuPortalWhichRoom(NUGSCENE *scene, NUVEC *pos)
     count = 0;
     for (i = 0; i < portal_info->nrooms; i++) {
         room = &portal_info->rooms[i];
-        if (nuRoomContainsPointInline(room, pos)) {
+        if (NuRoomContainsPoint(room, pos)) {
             found_rooms[count++] = i;
             if (count == 2) {
                 break;
@@ -456,7 +462,7 @@ void drawInstanceBounds(NUGSCENE *scene, int inst_id)
 {
     if (inst_id != -1 && inst_id < scene->bounds.nspheres) {
         NuRndrSphere((NUVEC *)&scene->bounds.spheres[inst_id],
-                     scene->bounds.spheres[inst_id].w, 1.0f, 0x00400000);
+                     scene->bounds.spheres[inst_id].w, 1.0f, INSTANCE_BOUNDS_COLOUR);
     }
 }
 
@@ -584,7 +590,7 @@ int clipPortal(NUPORTAL *portal, NUROOM *room, int roomid, NUFRUSTRUM *frustrum,
         return 0;
     }
 
-    drawClippedPortal(portal, room, &min, &max, 0xff00);
+    drawClippedPortal(portal, room, &min, &max, PORTAL_WINDOW_COLOUR);
     *new_frustrum = buildFrustrum(&min, &max, roomid);
     return 1;
 }
@@ -684,7 +690,7 @@ void roomRecursive(NUGSCENE *scene, NUFRUSTRUM *frustrum, short roomid, short pr
         portal_vis = checkPortalVisibility(portal, frustrum);
         switch (portal_vis) {
         case 1:
-            drawPortal(portal, &scene->portal_info.rooms[next_room], 0xffff00ff);
+            drawPortal(portal, &scene->portal_info.rooms[next_room], PORTAL_COLOUR);
             new_frustrum = createPortalFrustrum(portal, next_room);
             roomRecursive(scene, new_frustrum, next_room, roomid);
             break;
@@ -833,24 +839,4 @@ void NuFrustrumEnd(void)
     if (fstack.u8 != fstack_top.u8) {
         NuErrorProlog(PORTAL_FILE, 92)("Error freeing frustrum memory.");
     }
-}
-
-/* Return 1 if pos lies on the inside (<= 0) of all bounding planes of room, else 0. */
-int NuRoomContainsPoint(NUROOM *room, NUVEC *pos)
-{
-    short i;
-    float dist;
-
-    dist = 0.0f;
-    for (i = 0; i < room->nplanes; i++) {
-        dist = pos->x * room->plane_eqns[i].x + pos->y * room->plane_eqns[i].y +
-               pos->z * room->plane_eqns[i].z + room->plane_eqns[i].w;
-        if (dist > 0.0f) {
-            break;
-        }
-    }
-    if (dist <= 0.0f) {
-        return 1;
-    }
-    return 0;
 }

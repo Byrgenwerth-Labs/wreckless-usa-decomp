@@ -24,7 +24,7 @@ struct ps2tex_s {
     unsigned char levels, psm, upload_psm, tcc, texa, tfx;
     unsigned long *palette, *temp_palette;
     unsigned short cbp, cbw, cpsm, pal_storage, pal_size, pad2;
-    unsigned int base;
+    int base;
 };
 
 /* Our names for GS register IDs, pixel formats and field packers. */

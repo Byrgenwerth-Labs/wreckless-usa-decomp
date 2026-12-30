@@ -81,27 +81,27 @@ static inline float *findTable(float speed, float amplitude)
 /* Copy the screen on pass one, then supply a new or reused water table. */
 void NuWaterRndrStreamCallback(NUMTL *mtl, RNDRSTREAM *stream, int pass)
 {
+    NuWaterTable *table;
     float *data;
     if (mtl->fxid == FX_WATER_COPY && pass == 1)
         NuRndrCopyScreen(stream);
-    switch (pass) {
-    case 2:
-        if (water_use_ref_tables) {
-            data = findTable(mtl->fx1.f32, mtl->fx4.f32);
-            if (data) {
-                stream->ptr.voidptr = vpDmaTag_RefEx(stream->ptr.voidptr, data, VIF_FLUSHE, WATER_UNPACK);
-                stream->ptr.dmatag[-1].qwc = WATER_COUNT;
-            } else {
-                NuWaterTable *table = &water_table[nwater_tables];
-                table->speed = mtl->fx1.f32;
-                table->amplitude = mtl->fx4.f32;
-                data = createWaterTable(mtl, stream, WATER_STEP, theta);
-                water_table[nwater_tables++].data = data;
-            }
+    if (pass != 2)
+        return;
+
+    if (water_use_ref_tables) {
+        data = findTable(mtl->fx1.f32, mtl->fx4.f32);
+        if (data) {
+            stream->ptr.voidptr = vpDmaTag_RefEx(stream->ptr.voidptr, data, VIF_FLUSHE, WATER_UNPACK);
+            stream->ptr.dmatag[-1].qwc = WATER_COUNT;
         } else {
-            data = createWaterTable(mtl, stream, WATER_STEP, theta);
+            table = &water_table[nwater_tables];
+            table->speed = mtl->fx1.f32;
+            table->amplitude = mtl->fx4.f32;
+            water_table[nwater_tables].data = createWaterTable(mtl, stream, WATER_STEP, theta);
+            nwater_tables++;
         }
-        break;
+    } else {
+        createWaterTable(mtl, stream, WATER_STEP, theta);
     }
 }
 

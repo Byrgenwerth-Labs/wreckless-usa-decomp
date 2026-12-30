@@ -1,6 +1,15 @@
 #include "nu3d.h"
 #define SOURCE NU_FILE3D("nucvtgeo")
 #define GEOM_BATCH 6000
+#define GIF_TRIANGLE 0x3002400000008000UL
+#define GIF_STRIP 0x3002c00000008000UL
+#define GIF_BEZIER 0x3001c00000008000UL
+#define GIF_REGS 0x512
+#define GIF_FACE_ON 0x5003400000008000UL
+#define GIF_FACE_ON_REGS 0x52521
+#define GIF_FACE_Y 0xc002400000008000UL
+#define GIF_FACE_Y_REGS 0x12512512
+#define GIF_FACE_Y_REGS_HI 0x5125
 #define FACE_ON_COUNT 20
 #define FACE_Y_COUNT 10
 #define FACE_ON_DRAW 0x304
@@ -29,7 +38,7 @@ float NuCvtMaxSpan = 32.0f;
 sceDmaTag *nucvtgeo_lasttag = NULL;
 int info_tristripcount = 0, info_tricount = 0, info_stripcount = 0;
 int info_pktcnt = 0, info_pktsizecnt = 0;
-int *info_pktbuff = NULL;
+VARIPTR info_pktbuff = {0};
 int NuCvtPntOn = 0, NuCvtUvOn = 0;
 NUVEC NuCvtPntSpan = {0}, NuCvtPntMid = {0};
 
@@ -92,10 +101,11 @@ sceDmaTag *NuCvtDmaFaceOn(VARIPTR *dst, NUFACEON *faces, int count,
     sceDmaTag *start;
     int n, i, shift = mtl->tid != 0;
 
-    tag.halves[0] = 0x5003400000008000UL;
-    tag.halves[1] = 0x52521;
-    triangle.halves[0] = 0x3001c00000008003UL;
-    triangle.halves[1] = 0x512;
+    tag.halves[0] = GIF_FACE_ON;
+    tag.halves[1] = GIF_FACE_ON_REGS;
+    /* The original also initializes this triangle tag at sp + 0x10. */
+    triangle.halves[0] = GIF_BEZIER | 3;
+    triangle.halves[1] = GIF_REGS;
     p = *dst;
     if (!p.voidptr)
         return NULL;
@@ -153,11 +163,11 @@ sceDmaTag *NuCvtDmaFaceY(VARIPTR *dst, NUFACEON *faces, int count,
     sceDmaTag *start;
     int n, i, shift = mtl->tid != 0;
 
-    tag.halves[0] = 0xc002400000008000UL;
-    tag.words[2] = 0x12512512;
-    tag.words[3] = 0x5125;
-    triangle.halves[0] = 0x3002c00000008000UL;
-    triangle.halves[1] = 0x512;
+    tag.halves[0] = GIF_FACE_Y;
+    tag.words[2] = GIF_FACE_Y_REGS;
+    tag.words[3] = GIF_FACE_Y_REGS_HI;
+    triangle.halves[0] = GIF_STRIP;
+    triangle.halves[1] = GIF_REGS;
     p = *dst;
     if (!p.voidptr)
         return NULL;
@@ -248,10 +258,6 @@ int NuCvtSizeDmaBezTriCFromIdx(WORD *indices, int count)
 #define BEZ_ALPHA_SCALE 128.0f
 #define ALPHA_MAX 127.0f
 #define ADC_FLAG 0x8001
-#define GIF_TRIANGLE 0x3002400000008000UL
-#define GIF_STRIP 0x3002c00000008000UL
-#define GIF_BEZIER 0x3001c00000008000UL
-#define GIF_REGS 0x512
 #define VIF_STROW 0x30000000
 #define VIF_STMOD_ADD 0x05000001
 #define VIF_STMOD_NORMAL 0x05000000
@@ -411,8 +417,8 @@ int NuCvtTriStreamCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, WORD *indices,
                            int count, NUMTL *mtl)
 {
     int i, shift = mtl->tid != -1;
-    int total = 0;
     NUVUTRI *tri = dst->vutri;
+    int total = 0;
     RGBA src, tint;
 
     while (count) {
@@ -488,13 +494,14 @@ int NuCvtTriStripStreamCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, WORD *indices
 {
     int ids[3], remaining = 0;
     int i, shift = mtl->tid != -1;
-    int total = 0;
     NUVUTRI *tri = dst->vutri;
+    int total = 0;
     RGBA src, tint;
 
     while (count) {
         if (!remaining) {
-            remaining = *indices++ - 2;
+            remaining = *indices++;
+            remaining -= 2;
             ids[1] = *indices++;
             ids[2] = *indices++;
             count -= 3;
@@ -559,8 +566,8 @@ int NuCvtTriStripStreamCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, WORD *indices
             }
         }
         count--;
-        remaining--;
         tri++;
+        remaining--;
     }
     if ((unsigned int)tri & NU_ALIGN_MASK)
         NuErrorProlog(SOURCE, 1232)("Blaaargh");
@@ -634,7 +641,8 @@ int NuCvtSizeDmaTriCFromIdx(WORD *indices, int count, NUMTL *mtl, int *colourSiz
     return bytes;
 }
 
-#define TRI_BUFFER_BYTES(n) ((((n) + TRI_BATCH - 1) / TRI_BATCH * 21 + ((n) * 9 + 4)) * 4)
+#define TRI_VERTEX_WORDS 9
+#define TRI_PACKET_WORDS 21
 #define DEBUG_STRIP_COLOUR 0x800000ff
 #define UV_UPPER 15.0f
 #define UV_LOWER (-16.0f)
@@ -668,7 +676,8 @@ sceDmaTag *NuCvtDmaTriCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags,
     tag.halves[1] = GIF_REGS;
     strip.halves[0] = GIF_STRIP;
     strip.halves[1] = GIF_REGS;
-    size = ((count * 9 + 4) + (count + TRI_BATCH - 1) / TRI_BATCH * 21) * 4;
+    size = count * TRI_VERTEX_WORDS + 4;
+    size = ((count + TRI_BATCH - 1) / TRI_BATCH * TRI_PACKET_WORDS + size) * 4;
     if (size >= TRI_BUFFER_LIMIT)
         NuErrorProlog(SOURCE, 1493)("vertex buffer too big %d (%d vrts)", size, count);
     start = dst->dmatag;
@@ -793,7 +802,7 @@ sceDmaTag *NuCvtDmaTriCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags,
                     *p.u8++ = ((unsigned char *)&vertices[indices[i]].diffuse)[0] >> shift;
                     *p.u8++ = ((unsigned char *)&vertices[indices[i]].diffuse)[1] >> shift;
                     *p.u8++ = ((unsigned char *)&vertices[indices[i]].diffuse)[2] >> shift;
-                    *p.u8++ = ((unsigned char *)&vertices[indices[i]].diffuse)[3] >> 1;
+                    *p.u8++ = ((vertices[indices[i]].diffuse >> 24) & 0xff) >> 1;
                     correctRGB(p.u8 - 4);
                     if (colours)
                         NuCvtGeoAddVtxToColourRef(vertices[indices[i]].diffuse, colours[indices[i]], shift, indices[i]);
@@ -803,8 +812,8 @@ sceDmaTag *NuCvtDmaTriCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags,
         }
         *p.u32++ = VIF_CYCLE(1, 1);
         *p.u32++ = VIF_MSCAL(TRI_DRAW);
-        indices += n;
         count -= n;
+        indices += n;
     }
     dst->voidptr = vpDmaTag_Close(p.voidptr);
     return start;
@@ -821,7 +830,8 @@ int NuCvtSizeDmaTriStripCFromIdx(WORD *indices, int count, NUMTL *mtl, int *colo
     if (NuCvtPntEna && mtl->attrib.lighting == FAST_LIGHTING)
         fast = mtl->fxid == 0;
     refs = REF_HEADER;
-    size = ((count * 9 + 4) + (count + TRI_BATCH - 1) / TRI_BATCH * 21) * 4;
+    size = count * TRI_VERTEX_WORDS + 4;
+    size = ((count + TRI_BATCH - 1) / TRI_BATCH * TRI_PACKET_WORDS + size) * 4;
     if (size >= TRI_BUFFER_LIMIT)
         NuErrorProlog(SOURCE, 1748)("vertex buffer too big %d (%d vrts)", size, count);
     bytes = sizeof(sceDmaTag) + sizeof(int) + sizeof(NuGif);
@@ -834,9 +844,9 @@ int NuCvtSizeDmaTriStripCFromIdx(WORD *indices, int count, NUMTL *mtl, int *colo
     while (count) {
         int tagPos;
         if (!remaining) {
-            int length = *indices;
-            if (length > TRI_BATCH) {
-                remaining = length;
+            run = *indices;
+            if (run > TRI_BATCH) {
+                remaining = run;
                 count--;
                 indices++;
                 continuing = 0;
@@ -845,12 +855,12 @@ int NuCvtSizeDmaTriStripCFromIdx(WORD *indices, int count, NUMTL *mtl, int *colo
                 n = 0;
                 left = count;
                 consumed = 0;
-                while (left > 0 && n + length <= TRI_BATCH) {
-                    left -= 1 + length;
-                    n += length;
-                    consumed += 1 + length;
+                while (left > 0 && n + run <= TRI_BATCH) {
+                    n += run;
+                    consumed += run + 1;
+                    left -= 1 + run;
                     if (left > 0)
-                        length = indices[consumed];
+                        run = indices[consumed];
                 }
             }
         }
@@ -868,7 +878,8 @@ int NuCvtSizeDmaTriStripCFromIdx(WORD *indices, int count, NUMTL *mtl, int *colo
             NuErrorProlog(SOURCE, 1819)("invalid pkt count");
         if (n > TRI_BATCH)
             NuErrorProlog(SOURCE, 1821)("invalid pkt count");
-        bytes = tagPos + sizeof(NuGif);
+        bytes = tagPos;
+        bytes += sizeof(NuGif);
         if (NuCvtPntOn)
             bytes += 4;
         bytes += 4;
@@ -962,7 +973,7 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
     sceDmaTag *start;
     int n, consumed, fast, shift;
     int remaining, continuing, part;
-    int i, run, k, skip;
+    int i, j, run, k, skip;
     float u, v, du, dv;
 
     n = 0;
@@ -1006,9 +1017,9 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
                 left = count;
                 consumed = 0;
                 while (left > 0 && n + run <= TRI_BATCH) {
-                    left -= 1 + run;
                     n += run;
-                    consumed += 1 + run;
+                    consumed += run + 1;
+                    left -= 1 + run;
                     if (left > 0)
                         run = indices[consumed];
                 }
@@ -1051,10 +1062,10 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
         } else {
             *p.u32++ = VIF_UNPACK_V4_32(n, VIF_TOP + 3);
         }
-        run = k = 0;
+        k = run = 0;
         skip = TRI_OVERLAP;
         if (nugscn_generate_packetinfo) {
-            info_pktdata[info_pktcnt * 2] = p.u8 - (unsigned char *)info_pktbuff;
+            info_pktdata[info_pktcnt * 2] = p.u8 - info_pktbuff.u8;
             info_pktdata[info_pktcnt * 2 + 1] = n;
         }
         info_pktcnt++;
@@ -1089,10 +1100,10 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
             } else {
                 info_tristripcount++;
             }
-            if (NuCvtPntOn)
-                p.u16++;
-            else
+            if (!NuCvtPntOn)
                 p.u32++;
+            else
+                p.u16++;
             k++;
             run--;
         }
@@ -1106,11 +1117,10 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
             *p.u32++ = VIF_UNPACK(VIF_V2_16, n, VIF_TOP + 4);
         else
             *p.u32++ = VIF_UNPACK(VIF_V4_16, n, VIF_TOP + 4);
-        run = k = 0;
+        k = run = 0;
         u = v = 0.0f;
         if (remaining) {
             float maxU, maxV;
-            int j;
             u = maxU = vertices[indices[0]].tc[0];
             v = maxV = vertices[indices[0]].tc[1];
             for (j = 1; j < n; j++) {
@@ -1129,7 +1139,6 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
         for (i = 0; i < n; i++) {
             if (!run && !remaining) {
                 float maxU, maxV;
-                int j;
                 run = indices[k++];
                 u = maxU = vertices[indices[k]].tc[0];
                 v = maxV = vertices[indices[k]].tc[1];
@@ -1168,7 +1177,7 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
         if (NuCvtUvOn)
             *p.u32++ = VIF_STMOD_NORMAL;
         *p.u32++ = VIF_UNPACK(VIF_V4_8, n, VIF_TOP + VIF_UNSIGNED + 5);
-        run = k = 0;
+        k = run = 0;
         if (show_strip) {
             for (i = 0; i < n; i++)
                 *p.u32++ = DEBUG_STRIP_COLOUR;
@@ -1201,7 +1210,7 @@ sceDmaTag *NuCvtDmaTriStripCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags
                     *p.u8++ = ((unsigned char *)&vertices[indices[k]].diffuse)[0] >> shift;
                     *p.u8++ = ((unsigned char *)&vertices[indices[k]].diffuse)[1] >> shift;
                     *p.u8++ = ((unsigned char *)&vertices[indices[k]].diffuse)[2] >> shift;
-                    *p.u8++ = ((unsigned char *)&vertices[indices[k]].diffuse)[3] >> 1;
+                    *p.u8++ = ((vertices[indices[k]].diffuse >> 24) & 0xff) >> 1;
                     correctRGB(p.u8 - 4);
                     if (colours)
                         NuCvtGeoAddVtxToColourRef(vertices[indices[k]].diffuse, colours[indices[k]], shift, indices[k]);
@@ -1283,6 +1292,16 @@ static inline void beginRefs(NUCOLOURREF *start)
     colourref_offset = 0;
 }
 
+/* Close the last colour run and return the next free slot. */
+static inline NUCOLOURREF *endRefs(void)
+{
+    NUCOLOURREF *end;
+    NuCvtGeoAddColourRef(NULL);
+    end = NEXT_REF(refhdr);
+    colourref_enabled = 0;
+    return end;
+}
+
 /* Allocate face streams together, followed by their colour references. */
 void NuPs2CreateFaceOn(NUGOBJ *obj)
 {
@@ -1342,9 +1361,7 @@ void NuPs2CreateFaceOn(NUGOBJ *obj)
         }
     }
     if (nugscn_generate_colourref) {
-        NuCvtGeoAddColourRef(NULL);
-        colourref_enabled = 0;
-        obj->focolourref_size = (unsigned char *)NEXT_REF(refhdr) - (unsigned char *)start;
+        obj->focolourref_size = (unsigned char *)endRefs() - (unsigned char *)start;
     }
 }
 
@@ -1384,15 +1401,17 @@ void NuCvtCalcFastPoint(NUVEC *min, NUVEC *max, NUMTL *mtl)
 }
 
 /* Only split a geometry batch at a strip header. */
-static inline int stripBatch(WORD *indices, int left)
+static inline int stripBatch(WORD *indices, int left, int limit)
 {
     int n = 0;
     while (n < left) {
+        int next = n + 1;
         int length = *indices;
-        if (n + 1 + length > GEOM_BATCH)
-            break;
-        n += 1 + length;
+        next += length;
         indices += 1 + length;
+        if (next > limit)
+            break;
+        n = next;
     }
     return n;
 }
@@ -1409,10 +1428,10 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
     int n, left, bytes;
     WORD *indices;
 
-    info_pktcnt = 0;
+    needed = 0;
     geom = obj->geom;
     info_pktsizecnt = 0;
-    needed = 0;
+    info_pktcnt = 0;
     NuCvtCalcFastPoint(&obj->min, &obj->max, NULL);
     for (; geom; geom = geom->next) {
         if (!geom->skin && !geom->vtxskininfo)
@@ -1433,7 +1452,7 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
             case NUPT_NDXTRISTRIP:
                 indices = geom->prim->vid;
                 for (left = geom->prim->cnt; left > 0; left -= n) {
-                    n = stripBatch(indices, left);
+                    n = stripBatch(indices, left, GEOM_BATCH);
                     size += NuCvtSizeDmaTriStripCFromIdx(indices, n, geom->mtl, &refSize);
                     refs += refSize;
                     indices += n;
@@ -1450,7 +1469,7 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
         dst.voidptr = buf;
         if (nugscn_generate_packetinfo) {
             info_pktdata = NuMemAllocFn(info_pktsizecnt * 2 * sizeof(int), SOURCE, 2749);
-            info_pktbuff = buf;
+            info_pktbuff.voidptr = buf;
         }
         info_pktsizecnt = 0;
         if (nugscn_generate_colourref) {
@@ -1462,7 +1481,7 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
             if (geom->skin || geom->vtxskininfo)
                 continue;
             geom->dmastream = dst.voidptr;
-            info_pktbuff = dst.voidptr;
+            info_pktbuff = dst;
             if (geom->prim) {
                 switch (geom->prim->type) {
                 case NUPT_NDXTRI:
@@ -1478,7 +1497,7 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
                 case NUPT_NDXTRISTRIP:
                     indices = geom->prim->vid;
                     for (left = geom->prim->cnt; left > 0; left -= n) {
-                        n = stripBatch(indices, left);
+                        n = stripBatch(indices, left, GEOM_BATCH);
                         bytes = NuCvtSizeDmaTriStripCFromIdx(indices, n, geom->mtl, NULL);
                         memset(dst.voidptr, 0, bytes);
                         NuCvtDmaTriStripCFromIdx(&dst, geom->vtxptr, 0, NULL, indices, n, geom->mtl);
@@ -1493,9 +1512,7 @@ void NuPs2CreateRenderStream(NUGOBJ *obj)
             geom->dma_len = dst.u8 - (unsigned char *)geom->dmastream;
         }
         if (nugscn_generate_colourref) {
-            NuCvtGeoAddColourRef(NULL);
-            colourref_enabled = 0;
-            obj->colourref_size = (unsigned char *)NEXT_REF(refhdr) - (unsigned char *)start;
+            obj->colourref_size = (unsigned char *)endRefs() - (unsigned char *)start;
         }
         NuCvtPntOn = 0;
     }
@@ -1555,9 +1572,7 @@ void NuCvtGeoBeginColourRef(NUCOLOURREF *start)
 /* Terminate the chain and return its end. */
 NUCOLOURREF *NuCvtGeoEndColourRef(void)
 {
-    NuCvtGeoAddColourRef(NULL);
-    colourref_enabled = 0;
-    return NEXT_REF(refhdr);
+    return endRefs();
 }
 
 /* Measure the packet for screen-aligned faces. */

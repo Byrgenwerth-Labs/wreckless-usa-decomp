@@ -270,7 +270,8 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -290,7 +291,26 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
+      "named/shared/newlib/0/libgcc"
+    ]
+  },
+  {
+    "files": [
+      "named/shared/newlib/0/libgcc/_moddi3.c",
+      "named/shared/newlib/0/libgcc/_udivdi3.c",
+      "named/shared/newlib/0/libgcc/_umoddi3.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111-01-dtls13010/lib/gcc-lib/ee/2.9-ee-991111-01/cc1",
+    "as": "ee-gcc2.9-991111/ee/bin/as",
+    "cflags": "-O2 -G0 -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L",
+    "include": [
+      "named/shared/newlib/0/include",
+      "named/shared/newlib/0/libm/common",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -305,7 +325,8 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -320,7 +341,8 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -335,7 +357,8 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -350,7 +373,8 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -375,7 +399,58 @@
     "include": [
       "named/shared/newlib/0/include",
       "named/shared/newlib/0/libm/common",
-      "named/shared/newlib/0/gcc/cp",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
+      "named/shared/newlib/0/libgcc"
+    ]
+  },
+  {
+    "files": [
+      "named/shared/newlib/0/libm/common/s_rint.c",
+      "named/shared/newlib/0/libm/math/k_cos.c",
+      "named/shared/newlib/0/libm/math/s_floor.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-990721/lib/gcc-lib/ee/2.9-ee-990721/cc1",
+    "as": "ee-gcc2.9-991111/ee/bin/as",
+    "cflags": "-O2 -G0 -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L -fno-builtin -DMISSING_SYSCALL_NAMES -DMB_CAPABLE",
+    "include": [
+      "named/shared/newlib/0/include",
+      "named/shared/newlib/0/libm/common",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
+      "named/shared/newlib/0/libgcc"
+    ]
+  },
+  {
+    "files": [
+      "named/shared/newlib/0/libm/math/e_rem_pio2.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111-01-dtls13010/lib/gcc-lib/ee/2.9-ee-991111-01/cc1",
+    "as": "ee-gcc2.9-991111/ee/bin/as",
+    "cflags": "-O2 -G0 -fno-builtin -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L -DMISSING_SYSCALL_NAMES -DMB_CAPABLE",
+    "include": [
+      "named/shared/newlib/0/include",
+      "named/shared/newlib/0/libm/common",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
+      "named/shared/newlib/0/libgcc"
+    ]
+  },
+  {
+    "files": [
+      "named/shared/newlib/0/libm/math/e_sqrt.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-991111-01-dtls13010/lib/gcc-lib/ee/2.9-ee-991111-01/cc1",
+    "as": "ee-gcc2.9-991111/ee/bin/as",
+    "cflags": "-O2 -G0 -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L -fno-builtin -DMISSING_SYSCALL_NAMES -DMB_CAPABLE",
+    "include": [
+      "named/shared/newlib/0/include",
+      "named/shared/newlib/0/libm/common",
+      "named/shared/newlib/0/gcc/cp/inc",
+      "named/shared/newlib/0/gcc",
       "named/shared/newlib/0/libgcc"
     ]
   },
@@ -455,8 +530,21 @@
     ],
     "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
     "cc1": "ee-gcc2.9-990721/lib/gcc-lib/ee/2.9-ee-990721/cc1",
-    "as": "ee-gcc2.9-991111-01-dtls13010/ee/bin/as",
+    "as": "ee-gcc2.9-991111-01-dtls13010/ee/bin/as -O0",
     "cflags": "-O2 -G0 -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L -fno-builtin -DMISSING_SYSCALL_NAMES",
+    "include": [
+      "named/shared/newlib/2/include",
+      "named/shared/newlib/2/libm/common"
+    ]
+  },
+  {
+    "files": [
+      "named/shared/newlib/2/libc/stdlib/callocr.c"
+    ],
+    "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
+    "cc1": "ee-gcc2.9-990721/lib/gcc-lib/ee/2.9-ee-990721/cc1",
+    "as": "ee-gcc2.9-991111/ee/bin/as",
+    "cflags": "-O2 -G0 -D__MIPSEL__ -D__mips64 -D__mips_eabi -D__mips_single_float -D__GNUC__=2 -D__GNUC_MINOR__=95 -D__SIZE_TYPE__=unsigned -D__PTRDIFF_TYPE__=int -D__LONG_MAX__=9223372036854775807L -fno-builtin -DMISSING_SYSCALL_NAMES -DINTERNAL_NEWLIB -DSIZE_T_SMALLER_THAN_LONG -DMALLOC_ALIGNMENT=16",
     "include": [
       "named/shared/newlib/2/include",
       "named/shared/newlib/2/libm/common"
@@ -503,6 +591,8 @@
   },
   {
     "files": [
+      "named/shared/sony/02/libc/memcmp.c",
+      "named/shared/sony/02/libc/memcpy.c",
       "named/shared/sony/02/libgraph/sync/graphdev.c",
       "named/shared/sony/02/libkernl/initsys.c",
       "named/shared/sony/02/libkernl/intr.c",
@@ -521,6 +611,7 @@
   },
   {
     "files": [
+      "named/shared/sony/03/libc/memmove.c",
       "named/shared/sony/03/libdev/devvu0.c",
       "named/shared/sony/03/libdev/devvu1.c",
       "named/shared/sony/03/libkernl/eeloadfile.c",
@@ -538,6 +629,7 @@
   },
   {
     "files": [
+      "named/shared/sony/04/libc/memset.c",
       "named/shared/sony/04/libdev/devvif0.c",
       "named/shared/sony/04/libdev/devvif1.c",
       "named/shared/sony/04/libdma/libdma.c",
@@ -610,7 +702,8 @@
   {
     "files": [
       "named/shared/sony/09/libc/memchr.c",
-      "named/shared/sony/09/libmpeg/defhandler.c"
+      "named/shared/sony/09/libmpeg/defhandler.c",
+      "named/shared/sony/09/libsdr/sdr_cb.c"
     ],
     "cpp": "ee-gcc2.9-991111/bin/ee-gcc",
     "cc1": "ee-gcc2.9-991111/lib/gcc-lib/ee/2.9-ee-991111/cc1",

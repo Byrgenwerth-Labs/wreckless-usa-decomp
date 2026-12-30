@@ -87,8 +87,10 @@ typedef struct {
 } NuTTYHeader;
 
 typedef struct {
-    int socket;
-    int remaining;
+    /* DECI2 reads the socket and updates the send count asynchronously
+     * through EventHandler. ttyPrintf polls the count for completion. */
+    volatile int socket;
+    volatile int remaining;
     unsigned char *data;
     unsigned char send[NU_TTY_BUFFER_SIZE] __attribute__((aligned(512)));
     unsigned char receive[NU_TTY_BUFFER_SIZE];

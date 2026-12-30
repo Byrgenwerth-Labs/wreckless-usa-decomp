@@ -237,11 +237,12 @@ int NuMtlRemovePriCallBack(NUMTLPRICBINFO *info)
     }
     return count;
 }
-/* Invoke the callbacks in plane priority order. Our helper name. */
-static inline void NuMtlRunCallbacks(RNDRSTREAM *stream, NURPCBINFO *callback, int order)
+
+/* Invoke the callbacks for this plane in list order. Helper name is our guess. */
+static inline void RunPlaneCallbacks(RNDRSTREAM *stream, NURPCBINFO *rpcb, int order)
 {
-    for (; callback; callback = callback->succ)
-        callback->cb(stream, render_plane_order[order]);
+    for (; rpcb; rpcb = rpcb->succ)
+        rpcb->cb(stream, render_plane_order[order]);
 }
 
 /* Link the queued material streams in render plane and priority order. */
@@ -251,12 +252,15 @@ void NuMtlBuildRenderList(int planeMask)
     unsigned char *mpg = NULL;
     NUMTL *mtl;
     NUMTLPRICBINFO *priority;
-    int i, order = 0;
+    int i;
     int selected;
-    int invoke = 0;
+    int invoke;
     short key;
     int threshold;
+    int order;
 
+    order = 0;
+    invoke = 0;
     NuRndrStreamLink(stream);
     stream->tid = 0;
     stream->mtl = NULL;
@@ -271,7 +275,7 @@ void NuMtlBuildRenderList(int planeMask)
         if (planeMask & 1) {
             mtl = smlist[render_plane_order[order]];
             priority = numtlpricbinfolist[render_plane_order[order]];
-            NuMtlRunCallbacks(stream, rpcb_begin[render_plane_order[order]], order);
+            RunPlaneCallbacks(stream, rpcb_begin[render_plane_order[order]], order);
 
             while (mtl) {
                 if (mtl->fxid == NU_MTL_FX_PATCH_SPHERE)
@@ -331,7 +335,7 @@ void NuMtlBuildRenderList(int planeMask)
                 mtl->rs.ptr.voidptr = NULL;
                 mtl = mtl->snext;
             }
-            NuMtlRunCallbacks(stream, rpcb_end[render_plane_order[order]], order);
+            RunPlaneCallbacks(stream, rpcb_end[render_plane_order[order]], order);
         }
         ++order;
         planeMask >>= 1;

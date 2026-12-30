@@ -2,6 +2,21 @@
 
 #define SCENE_FILE "..\\nu2.ps2\\nu3d\\nuscene.c"
 
+/* Little-endian IFF block IDs (our names). */
+#define IFF_TSH0 0x30485354
+#define IFF_TXM0 0x304d5854
+#define IFF_TST0 0x30545354
+#define IFF_MS00 0x3030534d
+#define IFF_GST0 0x30545347
+#define IFF_INST 0x54534e49
+#define IFF_INID 0x44494e49
+#define IFF_NTBL 0x4c42544e
+#define IFF_SST0 0x30545353
+#define IFF_ALIB 0x42494c41
+#define IFF_TAS0 0x30534154
+#define IFF_NU20 0x3032554e
+#define IFF_GSC0 0x30435347
+
 /* Read a texture set from an IFF scene file and register each texture with the renderer. */
 void ReadNuIFFTextureSet(NUFILE file, NUSCENE *scene)
 {
@@ -15,7 +30,7 @@ void ReadNuIFFTextureSet(NUFILE file, NUSCENE *scene)
     unsigned char col[4];
 
     NuDebugMsgProlog(SCENE_FILE, 346)("Reading texture set header...");
-    NuFileBeginBlkRead(file, 0x30485354); /* 'TSH0' */
+    NuFileBeginBlkRead(file, IFF_TSH0);
     count = NuFileReadInt(file);
     NuFileEndBlkRead(file);
     if (count != 0) {
@@ -24,7 +39,7 @@ void ReadNuIFFTextureSet(NUFILE file, NUSCENE *scene)
         tids[0] = 0;
         scene->tids = tids;
         for (i = 0; i < count; i++) {
-            NuFileBeginBlkRead(file, 0x304d5854); /* 'TXM0' */
+            NuFileBeginBlkRead(file, IFF_TXM0);
             tex.type = NuFileReadInt(file);
             tex.width = NuFileReadInt(file);
             tex.height = NuFileReadInt(file);
@@ -129,6 +144,7 @@ NUGOBJ *ReadNuIFFGeom(NUFILE file, NUMTL **mtls)
 
     memset(&origin, 0, sizeof(NUVEC));
     flags = NuFileReadInt(file);
+    /* The original keeps the loop and link code even though it reads only one object. */
     prev = NULL;
     for (i = 0; i < 1; i++) {
         gobj = NuGobjCreate();
@@ -429,7 +445,7 @@ void ReadNuIFFGScene(NUFILE file, NUGSCENE *gscene)
     memset(&scene, 0, sizeof(NUSCENE));
     while ((blk = NuFileBeginBlkRead(file, 0)) != 0) {
         switch (blk) {
-        case 0x30545354: /* 'TST0' */
+        case IFF_TST0:
             ReadNuIFFTextureSet(file, &scene);
             gscene->tids = NuMemAllocFn(scene.numtids * sizeof(int), SCENE_FILE, 1125);
             for (i = 0; i < scene.numtids; i++) {
@@ -437,30 +453,30 @@ void ReadNuIFFGScene(NUFILE file, NUGSCENE *gscene)
             }
             gscene->numtid = scene.numtids;
             break;
-        case 0x3030534d: /* 'MS00' */
+        case IFF_MS00:
             ReadNuIFFMaterialSet(file, &scene);
             gscene->mtls = scene.mtls;
             gscene->nummtl = scene.nummtls;
             break;
-        case 0x30545347: /* 'GST0' */
+        case IFF_GST0:
             ReadNuIFFGobjSet(file, &scene);
             break;
-        case 0x54534e49: /* 'INST' */
+        case IFF_INST:
             gscene->numinstance = ReadNuIFFInstSet(file, &gscene->instances, &gscene->instanimblock);
             break;
-        case 0x44494e49: /* 'INID' */
+        case IFF_INID:
             ReadNuIFFInstIndexArray(file, gscene);
             break;
-        case 0x4c42544e: /* 'NTBL' */
+        case IFF_NTBL:
             gscene->nametable = ReadNuIFFNameTable(file, NULL);
             break;
-        case 0x30545353: /* 'SST0' */
+        case IFF_SST0:
             ReadNuIFFGSplineSet(file, gscene);
             break;
-        case 0x42494c41: /* 'ALIB' */
+        case IFF_ALIB:
             ReadNuIFFAnimLibrary(file, gscene);
             break;
-        case 0x30534154: /* 'TAS0' */
+        case IFF_TAS0:
             ReadNuIFFTexAnimSet(file, gscene, scene.tids);
             break;
         default:
@@ -492,11 +508,11 @@ NUSCENE *NuSceneLoad(char *filename)
         scene = NuMemAllocFn(sizeof(NUSCENE), SCENE_FILE, 1181);
         memset(scene, 0, sizeof(NUSCENE));
         switch (blk) {
-        case 0x3032554e: /* 'NU20' */
+        case IFF_NU20:
             NuErrorProlog(SCENE_FILE, 1188)("NuScene no longer supported.");
             for (;;) {
             }
-        case 0x30435347: /* 'GSC0' */
+        case IFF_GSC0:
             scene->gscene = NuMemAllocFn(sizeof(NUGSCENE), SCENE_FILE, 1193);
             memset(scene->gscene, 0, sizeof(NUGSCENE));
             ReadNuIFFGScene(file, scene->gscene);
@@ -529,6 +545,7 @@ void NuGSceneDestroy(NUGSCENE *gscene)
     if (gscene->instances != NULL) {
         NuMemFreeFn(gscene->instances, SCENE_FILE, 1235);
     }
+    /* The original checks the same field again after the first free. */
     if (gscene->instances != NULL) {
         NuMemFreeFn(gscene->instances, SCENE_FILE, 1239);
     }

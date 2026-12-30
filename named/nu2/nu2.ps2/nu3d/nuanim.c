@@ -77,6 +77,7 @@ void NuAnimDataWrite(NUFILE file, NUANIMDATA *anim)
     int i, j, k, size, keys, curves;
     NUANIMDATACHUNK *chunk;
     NUANIMCURVESET *set;
+    NUANIMCURVE *curve;
 
     if (anim->node_name) {
         size = strlen(anim->node_name) + 1;
@@ -107,17 +108,20 @@ void NuAnimDataWrite(NUFILE file, NUANIMDATA *anim)
         for (j = 0; j < chunk->numnodes; j++) {
             if (chunk->animcurvesets[j]) {
                 for (k = 0; k < NUANIM_NUMMTXOPERATIONS; k++) {
-                    if (chunk->animcurvesets[j]->set[k])
-                        NuFileWrite(file, chunk->animcurvesets[j]->set[k]->animkeys,
-                            chunk->animcurvesets[j]->set[k]->numkeys * sizeof(NUANIMKEY));
+                    curve = chunk->animcurvesets[j]->set[k];
+                    if (curve)
+                        NuFileWrite(file, curve->animkeys, curve->numkeys * sizeof(NUANIMKEY));
                 }
             }
         }
         NuFileWriteInt(file, curves);
         for (j = 0; j < chunk->numnodes; j++) {
             for (k = 0; k < NUANIM_NUMMTXOPERATIONS; k++) {
-                if (chunk->animcurvesets[j] && chunk->animcurvesets[j]->set[k])
-                    NuFileWrite(file, chunk->animcurvesets[j]->set[k], sizeof(NUANIMCURVE));
+                if (chunk->animcurvesets[j]) {
+                    curve = chunk->animcurvesets[j]->set[k];
+                    if (curve)
+                        NuFileWrite(file, curve, sizeof(NUANIMCURVE));
+                }
             }
         }
         for (j = 0; j < chunk->numnodes; j++) {
@@ -373,7 +377,7 @@ float NuAnimCurveCalcVal2(NUANIMCURVE *curve, NUANIMTIME *time)
     unsigned char *mask = (unsigned char *)&curve->mask;
     int count = 0;
     NUANIMKEY *left, *right;
-    float t, span, a, b;
+    float result, t, span, a, b, delta;
 
     switch (time->time_byte) {
     case 0:
@@ -397,13 +401,18 @@ float NuAnimCurveCalcVal2(NUANIMCURVE *curve, NUANIMTIME *time)
     }
     right = &curve->animkeys[count];
     left = right - 1;
-    if (curve->flags & ANIM_STEP)
-        return left->d;
-    span = right->time - left->time;
-    t = (time->time - left->time) * left->dtime;
-    a = left->c * span;
-    b = right->c * span;
-    return t * (t * (t * (2.0f * (left->d - right->d) + a + b) + (-3.0f * (left->d - right->d)) - 2.0f * a - b) + a) + left->d;
+    if (curve->flags & ANIM_STEP) {
+        result = left->d;
+    } else {
+        span = right->time - left->time;
+        t = (time->time - left->time) * left->dtime;
+        a = left->c * span;
+        b = right->c * span;
+        delta = left->d - right->d;
+        result = t * (2.0f * delta + a + b) + (-3.0f * delta) - 2.0f * a - b;
+        result = t * (t * result + a) + left->d;
+    }
+    return result;
 }
 
 /* Evaluate a constant, boolean, integer or cubic channel in a packed animation. */
@@ -531,10 +540,8 @@ void NuAnimCurveSetApplyBlendToJoint2(NUANIMCURVESET *set, NUANIMTIME *time,
     float *position;
     int i;
     float weight = 1.0f - blend;
-    char extra = 0;
+    char extra = adjust ? adjust->flags : 0;
 
-    if (adjust)
-        extra = adjust->flags;
     if ((set->flags & CURVE_ROTATE) || (set2->flags & CURVE_ROTATE) || (extra & ADD_ROTATION)) {
         for (i = NUANIM_X_ROTATION; i <= NUANIM_Z_ROTATION; i++) {
             GET_CHANNEL(rotA[i - NUANIM_X_ROTATION], set, time, i);

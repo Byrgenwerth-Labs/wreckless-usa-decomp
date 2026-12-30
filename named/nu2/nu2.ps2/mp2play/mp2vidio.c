@@ -2,17 +2,21 @@
 
 #define MP2VIDIO_FILE "..\\nu2.ps2\\mp2play\\mp2vidio.c"
 
+/* DMAC enable and channel control bits (our names). */
+#define DMAC_SUSPEND (1 << 16)
+#define CHCR_MEM_TO_IPU 1
+#define CHCR_CHAIN (1 << 2)
+#define CHCR_START (1 << 8)
+
 /* Our name: tests whether circular index i lies within [start, start + len) mod size. */
 #define IsInRegion(i, start, len, size) \
     (0 <= (((i) + (size) - (start)) % (size)) && \
      (((i) + (size) - (start)) % (size)) < (len))
 
-/* Write a source-chain DMA tag (64-bit low half: qwc, id, and address). */
-inline void scTag2(u_long128 *q, void *addr, u_int id, u_int qwc)
+/* Return nonzero if circular byte position tgt falls inside [pos, pos + len) mod size. */
+inline int IsPtsInRegion(int tgt, int pos, int len, int size)
 {
-    Mp2DmaTag *val = (Mp2DmaTag *)q;
-
-    val->lo = ((u_long)(u_int)addr << 32) | ((u_long)id << 28) | (u_long)qwc;
+    return (tgt + size - pos) % size < len;
 }
 
 /* Convert a DMA address in the video input ring buffer to its element index. */
@@ -25,19 +29,21 @@ inline int getFIFOindex(ViBuf *f, void *addr)
     }
 }
 
-/* Return nonzero if circular byte position tgt falls inside [pos, pos + len) mod size. */
-inline int IsPtsInRegion(int tgt, int pos, int len, int size)
+/* Write a source-chain DMA tag (64-bit low half: qwc, id, and address). */
+inline void scTag2(u_long128 *q, void *addr, u_int id, u_int qwc)
 {
-    return (tgt + size - pos) % size < len;
+    Mp2DmaTag *val = (Mp2DmaTag *)q;
+
+    val->lo = ((u_long)(u_int)addr << 32) | ((u_long)id << 28) | (u_long)qwc;
 }
 
 /* Safely write DMAC channel 3 CHCR while interrupts are disabled and DMA is suspended. */
 void setD3_CHCR(u_int val)
 {
     DIntr();
-    *D_ENABLEW = (*D_ENABLER) | 0x00010000;
+    *D_ENABLEW = (*D_ENABLER) | DMAC_SUSPEND;
     *D3_CHCR = val;
-    *D_ENABLEW = (*D_ENABLER) & ~0x00010000;
+    *D_ENABLEW = (*D_ENABLER) & ~DMAC_SUSPEND;
     EIntr();
 }
 
@@ -45,9 +51,9 @@ void setD3_CHCR(u_int val)
 void setD4_CHCR(u_int val)
 {
     DIntr();
-    *D_ENABLEW = (*D_ENABLER) | 0x00010000;
+    *D_ENABLEW = (*D_ENABLER) | DMAC_SUSPEND;
     *D4_CHCR = val;
-    *D_ENABLEW = (*D_ENABLER) & ~0x00010000;
+    *D_ENABLEW = (*D_ENABLER) & ~DMAC_SUSPEND;
     EIntr();
 }
 
@@ -86,7 +92,7 @@ int viBufReset(ViBuf *f)
     *D4_QWC = 0;
     *D4_MADR = (u_int)DmaAddr(f->data);
     *D4_TADR = (u_int)DmaAddr(f->tag);
-    setD4_CHCR((0 << 8) | (1 << 2) | 1);
+    setD4_CHCR(CHCR_CHAIN | CHCR_MEM_TO_IPU);
 
     return 1;
 }
@@ -142,7 +148,7 @@ int viBufAddDMA(ViBuf *f)
     int d4done;
     int oldTag;
     int isNewdata = 0;
-    int pos;
+    int start;
     u_int d4chcr;
 
     WaitSema(f->sema);
@@ -152,7 +158,7 @@ int viBufAddDMA(ViBuf *f)
         return 0;
     }
 
-    setD4_CHCR((0 << 8) | (1 << 2) | 1);
+    setD4_CHCR(CHCR_CHAIN | CHCR_MEM_TO_IPU);
     d4chcr = *D4_CHCR;
 
     index = getFIFOindex(f, (void *)*D4_MADR);
@@ -160,7 +166,7 @@ int viBufAddDMA(ViBuf *f)
     f->dmaStart = (f->dmaStart + d4done) % f->n;
     f->dmaN -= d4done;
 
-    pos = (f->dmaStart + f->dmaN) % f->n;
+    start = (f->dmaStart + f->dmaN) % f->n;
     dman = f->readBytes / VIBUF_ELM_SIZE;
     f->readBytes -= dman * VIBUF_ELM_SIZE;
 
@@ -176,14 +182,14 @@ int viBufAddDMA(ViBuf *f)
             VIBUF_ELM_SIZE / 16);
     }
 
-    for (i = 0; i < dman; i++) {
+    for (i = 0, index = start; i < dman; i++) {
         id = (i == dman - 1) ? DMA_ID_REFE : DMA_ID_REF;
         scTag2(
-            (u_long128 *)(f->tag + pos),
-            f->data + (VIBUF_ELM_SIZE / 16) * pos,
+            (u_long128 *)(f->tag + index),
+            f->data + (VIBUF_ELM_SIZE / 16) * index,
             id,
             VIBUF_ELM_SIZE / 16);
-        pos = (pos + 1) % f->n;
+        index = (index + 1) % f->n;
     }
 
     f->dmaN += dman;
@@ -192,7 +198,7 @@ int viBufAddDMA(ViBuf *f)
         if (isNewdata) {
             d4chcr = (d4chcr & 0x0fffffff) | (DMA_ID_REF << 28);
         }
-        setD4_CHCR(d4chcr | 0x100);
+        setD4_CHCR(d4chcr | CHCR_START);
     }
 
     SignalSema(f->sema);
@@ -208,7 +214,7 @@ int viBufRestartDMA(ViBuf *f)
     u_int d4madr_next = f->env.d4madr - ((fp + ifc) << 4);
     u_int d4qwc_next = f->env.d4qwc + (fp + ifc);
     u_int d4tadr_next = f->env.d4tadr;
-    u_int d4chcr_next = f->env.d4chcr | 0x100;
+    u_int d4chcr_next = f->env.d4chcr | CHCR_START;
     int index;
     int index_next;
     int id;
@@ -222,7 +228,7 @@ int viBufRestartDMA(ViBuf *f)
         id = (f->env.d4madr == (u_int)f->data
             || f->env.d4madr == (u_int)f->data + f->n * VIBUF_ELM_SIZE)
             ? DMA_ID_REFE : DMA_ID_REF;
-        d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | 0x100;
+        d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | CHCR_START;
 
         if (!IsInRegion(0, f->dmaStart, f->dmaN, f->n)) {
             f->dmaStart = f->n - 1;
@@ -238,7 +244,7 @@ int viBufRestartDMA(ViBuf *f)
             id = (((u_int)f->data + (f->env.d4madr - (u_int)f->data) % (u_int)(f->n * VIBUF_ELM_SIZE))
                 == (u_int)(f->data + (VIBUF_ELM_SIZE / 16) * ((f->dmaStart + f->dmaN) % f->n)))
                 ? DMA_ID_REFE : DMA_ID_REF;
-            d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | 0x100;
+            d4chcr_next = (f->env.d4chcr & 0x0fffffff) | (id << 28) | CHCR_START;
 
             if (!IsInRegion(index_next, f->dmaStart, f->dmaN, f->n)) {
                 f->dmaStart = index_next;
@@ -250,7 +256,7 @@ int viBufRestartDMA(ViBuf *f)
     if (f->env.d3madr && f->env.d3qwc) {
         *D3_MADR = f->env.d3madr;
         *D3_QWC = f->env.d3qwc;
-        setD3_CHCR(f->env.d3chcr | 0x100);
+        setD3_CHCR(f->env.d3chcr | CHCR_START);
     }
 
     if (f->dmaN) {
@@ -296,6 +302,7 @@ int viBufModifyPts(ViBuf *f, TimeStamp *new_ts)
     if (f->count_ts > 0) {
         while (loop) {
             TimeStamp *ts = &f->ts[rd];
+
             if (ts->len == 0 || new_ts->len == 0) {
                 break;
             }
@@ -347,7 +354,6 @@ int viBufGetTs(ViBuf *f, TimeStamp *ts)
 
     dmapos = (d4madr_next + (bp >> 3) + datasize - (u_int)f->data) % datasize;
     len = f->count_ts;
-
     write = f->wt_ts;
 
     for (i = 0; i < len && !isCleared; i++) {
@@ -406,7 +412,7 @@ int viBufCreate(ViBuf *f, u_long128 *data, sceDmaTag *tag, int size, TimeStamp *
 /* Stop channel 4 DMA, clear its registers, and delete the video input buffer semaphore. */
 int viBufDelete(ViBuf *f)
 {
-    setD4_CHCR((0 << 8) | (1 << 2) | 1);
+    setD4_CHCR(CHCR_CHAIN | CHCR_MEM_TO_IPU);
     *D4_QWC = 0;
     *D4_MADR = 0;
     *D4_TADR = 0;
@@ -423,7 +429,7 @@ int viBufStopDMA(ViBuf *f)
 
     f->isActive = 0;
 
-    setD4_CHCR((0 << 8) | (1 << 2) | 1);
+    setD4_CHCR(CHCR_CHAIN | CHCR_MEM_TO_IPU);
     f->env.d4madr = *D4_MADR;
     f->env.d4tadr = *D4_TADR;
     f->env.d4qwc = *D4_QWC;

@@ -214,8 +214,8 @@ void NuMtxInvH(NUMTX *d, NUMTX *m)
                 sum += NuFabs(a[i][j]);
             ratio = NuFabs(a[i][k]) / sum;
             if (ratio > best) {
-                best = ratio;
                 pivot[k] = i;
+                best = ratio;
             }
         }
         if (best == 0.0f)

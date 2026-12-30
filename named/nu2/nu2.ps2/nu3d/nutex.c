@@ -264,18 +264,6 @@ NUTEX *NuTexReadBitmapMMEx(char *name, int mip_count, VARIPTR *buffer, VARIPTR *
     return tex;
 }
 
-/* Guess: scan for the maximum mip level. The memory loader discards
- * the result. With two zero dimensions the EE loop never finds a bit. */
-static inline int BitmapMaxLevel(unsigned int width, unsigned int height)
-{
-    int dimension = width > height ? width : height;
-    int bit = 31;
-
-    while (!((dimension >> bit) & 1))
-        --bit;
-    return bit;
-}
-
 /* Load an in-memory BMP, retaining the palette byte order. */
 NUTEX *NuTexReadBitmapMem(unsigned char *data)
 {
@@ -285,14 +273,15 @@ NUTEX *NuTexReadBitmapMem(unsigned char *data)
     VARIPTR cursor;
     unsigned char *row;
     int stride, size, pal_size = 0;
+    int dimension, bit;
     NUTEX *tex = NuMemAllocFn(sizeof(*tex), NUTEX_SOURCE, 832);
 
     if (tex) {
         memset(tex, 0, sizeof(*tex));
         cursor.u8 = data;
-        memcpy(&filehdr.type, cursor.u8, NU_BMP_HEADER_BYTES);
+        memcpy(&filehdr.type, cursor.voidptr, NU_BMP_HEADER_BYTES);
         cursor.u8 += NU_BMP_HEADER_BYTES;
-        memcpy(&info, cursor.u8, sizeof(info));
+        memcpy(&info, cursor.voidptr, sizeof(info));
         cursor.u8 += sizeof(info);
 
         switch (info.bit_count) {
@@ -304,13 +293,13 @@ NUTEX *NuTexReadBitmapMem(unsigned char *data)
             break;
         case 4:
             tex->type = NUTEX_PAL4;
-            memcpy(pal, cursor.u8, NUTEX_PAL4_COLOURS * sizeof(*pal));
+            memcpy(pal, cursor.voidptr, NUTEX_PAL4_COLOURS * sizeof(*pal));
             pal_size = NUTEX_PAL4_COLOURS * sizeof(*pal);
             break;
         case 8:
             tex->type = NUTEX_PAL8;
             pal_size = sizeof(pal);
-            memcpy(pal, cursor.u8, sizeof(pal));
+            memcpy(pal, cursor.voidptr, sizeof(pal));
             break;
         default:
             NuErrorProlog(NUTEX_SOURCE, 871)("NuTexLoadBitmap:Bad BitCount <%d> on loading memory bitmap",
@@ -318,15 +307,21 @@ NUTEX *NuTexReadBitmapMem(unsigned char *data)
             break;
         }
 
+        /* Guess: the highest possible mip level. The loader discards it. */
+        dimension = MAX(info.height, info.width);
+        bit = 31;
+        while (!((dimension >> bit) & 1))
+            --bit;
+
         tex->width = info.width;
         tex->height = info.height;
-        BitmapMaxLevel(tex->width, tex->height);
         tex->mmcnt = 0;
         stride = (tex->width * NuTexPixelSize(tex->type) + 7) / 8;
         size = NuTexImgSize(tex->type, tex->width, tex->height);
         tex->bits = NuMemAllocFn(size + pal_size, NUTEX_SOURCE, 886);
         FlushCache(0);
-        memcpy(tex->bits, data + filehdr.offset, size);
+        cursor.u8 = data + filehdr.offset;
+        memcpy(tex->bits, cursor.voidptr, size);
         row = NuMemAllocFn(stride, NUTEX_SOURCE, 892);
         FlipBitmap(tex, row, stride);
         NuMemFreeFn(row, NUTEX_SOURCE, 902);
@@ -450,7 +445,9 @@ VARIPTR NuTexAccomodate(VARIPTR ptr, int tid, int first_level)
         if (info->used) {
             tx = &info->platform.ps2;
             if (info->tex.type < NUTEX_RT8) {
-                if (gs_ptr - tx->blocks < gs_botfree) {
+                int blocks = tx->blocks;
+
+                if (gs_botfree > gs_ptr - blocks) {
                     gs_ptr = gs_top;
                     gst_curr = gst_head;
                 }

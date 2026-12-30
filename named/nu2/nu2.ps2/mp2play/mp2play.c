@@ -318,12 +318,6 @@ int NuPlayVideo(char *name, nuplayvideohandler *handler, VARIPTR *buffer, VARIPT
     return 0;
 }
 
-/* Reset the video decoder state to normal. */
-void videoDecReset(VideoDec *vd)
-{
-    vd->state = VD_STATE_NORMAL;
-}
-
 /* Create the MPEG video decoder, register callbacks, reset state, and initialize its input buffer. */
 int videoDecCreate(VideoDec *vd, u_char *work, int workSize, u_long128 *data,
     sceDmaTag *tag, int tagSize, TimeStamp *pts, int n_pts)
@@ -341,6 +335,13 @@ int videoDecCreate(VideoDec *vd, u_char *work, int workSize, u_long128 *data,
     viBufCreate(&vd->vibuf, data, tag, tagSize, pts, n_pts);
 
     return 1;
+}
+
+/* Reset the video decoder state to normal. The definition follows the caller
+ * so the reset remains a call. EE GCC emits both in header declaration order. */
+void videoDecReset(VideoDec *vd)
+{
+    vd->state = VD_STATE_NORMAL;
 }
 
 /* Delete the video input buffer and MPEG decoder handle. */

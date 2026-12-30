@@ -4,6 +4,9 @@
 #define UNIT_SIZE 1024
 #define ZERO_BUFF_SIZE 2048
 #define AUTODMA_CH 0
+#define IOP_ADDR_MASK 0x00ffffff
+#define SPU_ZERO_ADDR 0x4000
+#define INPUT_VOLUME_MAX 0x7fff
 
 /* Sony libsdr/sdmacro constants (our names, from PS2 SDK conventions). */
 #define rSdSetParam 0x8010
@@ -17,7 +20,7 @@
 #define SD_TRANS_MODE_WRITE 0
 #define SD_TRANS_MODE_STOP 2
 #define SD_TRANS_MODE_WRITE_FROM 3
-#define SD_TRANS_BY_DMA (0x0 << 3)
+#define SD_TRANS_BY_DMA 0
 #define SD_BLOCK_LOOP (1 << 4)
 
 u_char _0_buf[ZERO_BUFF_SIZE];
@@ -33,15 +36,15 @@ void audioDecPause(AudioDec *ad)
     int ret;
 
     ad->state = AU_STATE_PAUSE;
-    changeInputVolume(0x0000);
+    changeInputVolume(0);
 
     ret = sceSdRemote(1, rSdBlockTrans, AUTODMA_CH,
-        SD_TRANS_MODE_STOP, NULL, 0) & 0x00FFFFFF;
+        SD_TRANS_MODE_STOP, NULL, 0) & IOP_ADDR_MASK;
     ad->iopPausePos = ret - ad->iopBuff;
 
     sceSdRemote(1, rSdVoiceTrans, AUTODMA_CH,
         SD_TRANS_MODE_WRITE | SD_TRANS_BY_DMA,
-        ad->iopZero, 0x4000, ZERO_BUFF_SIZE);
+        ad->iopZero, SPU_ZERO_ADDR, ZERO_BUFF_SIZE);
 }
 
 /* Commit bytes written to the audio header or ring buffer and log stream info once the header completes. */
@@ -120,7 +123,7 @@ int audioDecSendToIOP(AudioDec *ad)
         break;
 
     case AU_STATE_PLAY:
-        pos = (sceSdRemote(1, rSdBlockTransStatus, AUTODMA_CH) & 0x00FFFFFF) - ad->iopBuff;
+        pos = (sceSdRemote(1, rSdBlockTransStatus, AUTODMA_CH) & IOP_ADDR_MASK) - ad->iopBuff;
         iopGetArea(&pd0, &d0, &pd1, &d1, ad, pos);
         break;
 
@@ -234,7 +237,7 @@ int audioDecIsPreset(AudioDec *ad)
 /* Start SPU2 block-transfer audio playback from the current IOP position. */
 void audioDecStart(AudioDec *ad)
 {
-    changeInputVolume(0x7fff);
+    changeInputVolume(INPUT_VOLUME_MAX);
 
     sceSdRemote(1, rSdBlockTrans, AUTODMA_CH,
         SD_TRANS_MODE_WRITE_FROM | SD_BLOCK_LOOP,
@@ -262,7 +265,7 @@ void audioDecReset(AudioDec *ad)
 /* Resume paused SPU2 block-transfer audio playback from the saved IOP position. */
 void audioDecResume(AudioDec *ad)
 {
-    changeInputVolume(0x7fff);
+    changeInputVolume(INPUT_VOLUME_MAX);
 
     sceSdRemote(1, rSdBlockTrans, AUTODMA_CH,
         SD_TRANS_MODE_WRITE_FROM | SD_BLOCK_LOOP,

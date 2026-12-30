@@ -23,7 +23,7 @@ unsigned char NuRndrTopBit[256] = {
     7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7
 };
 float Hazeampx = 24.0f, Hazeampy = 24.0f;
-NUCOLOUR32 HazeColour = 0;
+unsigned int HazeColour = 0;
 float testmult = 217.0f, testbasespeed = 117.0f;
 float testfogmult = 32.0f, testfogheight = 1.0f;
 int SkyCam = 1;
@@ -157,10 +157,31 @@ void NuLightMatInit(void)
 
     SCREEN_SURFACE(FX_Z24, NUTEX_RZT24, PS2_ZMODE_DISABLED, 0, 0, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_Z24]);
-    SCREEN_SURFACE(FX_TEMP, NUTEX_RTT32, PS2_ZMODE_DISABLED, 1, 3, FX_SURFACE_ALPHA);
+
+    tex.type = NUTEX_RTT32;
+    tex.width = PS2_REZ_W;
+    tex.height = PS2_REZ_H;
+    NuLgtHSurf[FX_TEMP] = NuTexCreate(&tex);
+    NuLgtSurf[FX_TEMP] = NuMtlCreate(1);
+    NuLgtSurf[FX_TEMP]->diffuse.r = 1.0f;
+    NuLgtSurf[FX_TEMP]->diffuse.g = 1.0f;
+    NuLgtSurf[FX_TEMP]->diffuse.b = 1.0f;
+    NuLgtSurf[FX_TEMP]->attrib.cull = PS2_CULLMODE_CCW;
+    NuLgtSurf[FX_TEMP]->attrib.zmode = PS2_ZMODE_DISABLED;
+    NuLgtSurf[FX_TEMP]->attrib.filter = 1;
+    NuLgtSurf[FX_TEMP]->attrib.lighting = 2;
+    NuLgtSurf[FX_TEMP]->attrib.colour = 1;
+    NuLgtSurf[FX_TEMP]->attrib.utc = 1;
+    NuLgtSurf[FX_TEMP]->attrib.vtc = 1;
+    NuLgtSurf[FX_TEMP]->alpha = FX_SURFACE_ALPHA;
+    NuLgtSurf[FX_TEMP]->attrib.alpha = 3;
+    NuLgtSurf[FX_TEMP]->attrib.afail = 1;
     NuLgtSurf[FX_TEMP]->attrib.date = 1;
     NuLgtSurf[FX_TEMP]->attrib.datm = 1;
+    NuLgtSurf[FX_TEMP]->sort_pri = FX_PRIORITY;
+    NuLgtSurf[FX_TEMP]->tid = NuLgtHSurf[FX_TEMP];
     NuMtlUpdate(NuLgtSurf[FX_TEMP]);
+
     SCREEN_SURFACE(FX_Z32, NUTEX_RZT32, PS2_ZMODE_DISABLED, 0, 0, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_Z32]);
     SCREEN_SURFACE(FX_POLY_HAZE, NUTEX_RTT32, PS2_ZMODE_DISABLED, 0, 0, FX_SURFACE_ALPHA);
@@ -174,13 +195,13 @@ void NuLightMatInit(void)
     SCREEN_SURFACE(FX_GREY, NUTEX_RT8H, PS2_ZMODE_CMP, 0, 2, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_GREY]);
     for (i = 0; i < FOG_PALETTE; i++)
-        palette[i] = i + (i << 24) + ((i << 16) + (i << 8));
+        palette[i] = i + (i << 8) + (i << 16) + (i << 24);
     NuTexPalChange(NuLgtSurf[FX_GREY]->tid, palette);
 
     SCREEN_SURFACE(FX_FOG_N, NUTEX_RT8H, PS2_ZMODE_CMP, 0, 2, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_FOG_N]);
     for (i = 0; i < FOG_PALETTE; i++)
-        palette[255 - i] = i + ((i >> 2) << 24) + ((i << 16) + (i << 8));
+        palette[255 - i] = i + (i << 8) + (i << 16) + ((i >> 2) << 24);
     NuTexPalChange(NuLgtSurf[FX_FOG_N]->tid, palette);
     FOG_STRIP_UV(NuLgtSurf[FX_FOG_N]);
 
@@ -211,7 +232,9 @@ void NuLightMatInit(void)
     NuLightZMat->attrib.vtc = 1;
     NuLightZMat->attrib.alpha = 0;
     NuLightZMat->attrib.afail = 1;
-    NuLightZMat->diffuse.r = NuLightZMat->diffuse.g = NuLightZMat->diffuse.b = 1.0f;
+    NuLightZMat->diffuse.r = 1.0f;
+    NuLightZMat->diffuse.g = 1.0f;
+    NuLightZMat->diffuse.b = 1.0f;
     NuLightZMat->alpha = FX_SURFACE_ALPHA;
     NuLightZMat->tid = DEPTH_BUFFER;
     NuLightZMat->sort_pri = FX_PRIORITY;
@@ -221,7 +244,7 @@ void NuLightMatInit(void)
                PS2_ZMODE_DISABLED, 0, 1, 2, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_TALL_GREY]);
     for (i = 0; i < FOG_PALETTE; i++)
-        palette[i] = i + 0x80000000 + ((i << 16) + (i << 8));
+        palette[i] = i + (i << 8) + (i << 16) + (128 << 24);
     NuTexPalChange(NuLgtSurf[FX_TALL_GREY]->tid, palette);
     SCREEN_SURFACE(FX_HAZE_COPY, NUTEX_RTT32, PS2_ZMODE_CMP, 0, 1, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_HAZE_COPY]);
@@ -259,6 +282,8 @@ void NuLightMatInit(void)
     NuLgtGreyMat->attrib.zmode = PS2_ZMODE_CMP;
     NuLgtGreyMat->attrib.filter = 0;
     NuLgtGreyMat->attrib.lighting = 2;
+    NuLgtGreyMat->attrib.utc = 1;
+    NuLgtGreyMat->attrib.vtc = 1;
     NuLgtGreyMat->attrib.colour = 1;
     NuLgtGreyMat->attrib.utc = 1;
     NuLgtGreyMat->attrib.vtc = 1;
@@ -270,6 +295,8 @@ void NuLightMatInit(void)
     NuLgtGreyNZMat->attrib.zmode = PS2_ZMODE_DISABLED;
     NuLgtGreyNZMat->attrib.filter = 0;
     NuLgtGreyNZMat->attrib.lighting = 2;
+    NuLgtGreyNZMat->attrib.utc = 1;
+    NuLgtGreyNZMat->attrib.vtc = 1;
     NuLgtGreyNZMat->attrib.colour = 1;
     NuLgtGreyNZMat->attrib.utc = 1;
     NuLgtGreyNZMat->attrib.vtc = 1;
@@ -285,7 +312,9 @@ void NuLightMatInit(void)
     NuLightZBufMat->attrib.colour = 1;
     NuLightZBufMat->attrib.alpha = 0;
     NuLightZBufMat->attrib.afail = 1;
-    NuLightZBufMat->diffuse.r = NuLightZBufMat->diffuse.g = NuLightZBufMat->diffuse.b = 1.0f;
+    NuLightZBufMat->diffuse.r = 1.0f;
+    NuLightZBufMat->diffuse.g = 1.0f;
+    NuLightZBufMat->diffuse.b = 1.0f;
     NuLightZBufMat->alpha = FX_SURFACE_ALPHA;
     NuLightZBufMat->tid = DEPTH_BUFFER;
     NuLightZBufMat->sort_pri = FX_PRIORITY;
@@ -299,7 +328,9 @@ void NuLightMatInit(void)
     NuLightAddMat->attrib.vtc = 1;
     NuLightAddMat->attrib.lighting = 2;
     NuLightAddMat->attrib.afail = 1;
-    NuLightAddMat->diffuse.r = NuLightAddMat->diffuse.g = NuLightAddMat->diffuse.b = 1.0f;
+    NuLightAddMat->diffuse.r = 1.0f;
+    NuLightAddMat->diffuse.g = 1.0f;
+    NuLightAddMat->diffuse.b = 1.0f;
     NuLightAddMat->alpha = FX_SURFACE_ALPHA;
     NuLightAddMat->tid = 0;
     NuLightAddMat->sort_pri = 2 * FX_PRIORITY;
@@ -314,7 +345,9 @@ void NuLightMatInit(void)
     NuLightAddMat2->attrib.lighting = 2;
     NuLightAddMat2->attrib.afail = 1;
     NuLightAddMat2->attrib.shade = 0;
-    NuLightAddMat2->diffuse.r = NuLightAddMat2->diffuse.g = NuLightAddMat2->diffuse.b = 1.0f;
+    NuLightAddMat2->diffuse.r = 1.0f;
+    NuLightAddMat2->diffuse.g = 1.0f;
+    NuLightAddMat2->diffuse.b = 1.0f;
     NuLightAddMat2->alpha = FX_SURFACE_ALPHA;
     NuLightAddMat2->tid = 0;
     NuLightAddMat2->sort_pri = 2 * FX_PRIORITY;
@@ -328,7 +361,9 @@ void NuLightMatInit(void)
     NuLgtBackBuff->attrib.colour = 1;
     NuLgtBackBuff->attrib.alpha = 0;
     NuLgtBackBuff->attrib.afail = 1;
-    NuLgtBackBuff->diffuse.r = NuLgtBackBuff->diffuse.g = NuLgtBackBuff->diffuse.b = 1.0f;
+    NuLgtBackBuff->diffuse.r = 1.0f;
+    NuLgtBackBuff->diffuse.g = 1.0f;
+    NuLgtBackBuff->diffuse.b = 1.0f;
     NuLgtBackBuff->alpha = FX_SURFACE_ALPHA;
     NuLgtBackBuff->tid = BACK_BUFFER;
     NuLgtBackBuff->sort_pri = FX_PRIORITY;
@@ -342,7 +377,9 @@ void NuLightMatInit(void)
     NuLgtBackAlphaBuff->attrib.colour = 1;
     NuLgtBackAlphaBuff->attrib.alpha = 1;
     NuLgtBackAlphaBuff->attrib.afail = 1;
-    NuLgtBackAlphaBuff->diffuse.r = NuLgtBackAlphaBuff->diffuse.g = NuLgtBackAlphaBuff->diffuse.b = 1.0f;
+    NuLgtBackAlphaBuff->diffuse.r = 1.0f;
+    NuLgtBackAlphaBuff->diffuse.g = 1.0f;
+    NuLgtBackAlphaBuff->diffuse.b = 1.0f;
     NuLgtBackAlphaBuff->alpha = FX_SURFACE_ALPHA;
     NuLgtBackAlphaBuff->tid = BACK_BUFFER;
     NuLgtBackAlphaBuff->sort_pri = FX_PRIORITY;
@@ -357,7 +394,7 @@ void NuLightMatInit(void)
     SCREEN_SURFACE(FX_FOG_G, NUTEX_RT8H, PS2_ZMODE_CMP, 1, 2, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_FOG_G]);
     for (i = 0; i < FOG_PALETTE; i++)
-        palette[255 - i] = i + ((i >> 2) << 24) + ((i << 16) + (i << 8));
+        palette[255 - i] = i + (i << 8) + (i << 16) + ((i >> 2) << 24);
     NuTexPalChange(NuLgtSurf[FX_FOG_G]->tid, palette);
     NuLgtSurf[FX_FOG_G]->vuattr.f32[0] = (PS2_REZ_W * 0.5f * SUBPIXEL - GS_CENTRE) / (NuPower2(PS2_REZ_W) * 16.0f);
     NuLgtSurf[FX_FOG_G]->vuattr.f32[1] = (PS2_REZ_H * 0.5f * SUBPIXEL - GS_CENTRE) / (NuPower2(PS2_REZ_H) * 16.0f);
@@ -370,9 +407,30 @@ void NuLightMatInit(void)
 
     SCREEN_SURFACE(FX_BLEND, NUTEX_RTT32, PS2_ZMODE_DISABLED, 0, 1, FX_SURFACE_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_BLEND]);
-    SCREEN_SURFACE(FX_BLEND_UV, NUTEX_RTT32, PS2_ZMODE_CMP, 0, 1, FX_SURFACE_ALPHA);
+
+    tex.type = NUTEX_RTT32;
+    tex.width = PS2_REZ_W;
+    tex.height = PS2_REZ_H;
+    NuLgtHSurf[FX_BLEND_UV] = NuTexCreate(&tex);
+    NuLgtSurf[FX_BLEND_UV] = NuMtlCreate(1);
+    NuLgtSurf[FX_BLEND_UV]->diffuse.r = 1.0f;
+    NuLgtSurf[FX_BLEND_UV]->diffuse.g = 1.0f;
+    NuLgtSurf[FX_BLEND_UV]->diffuse.b = 1.0f;
+    NuLgtSurf[FX_BLEND_UV]->attrib.cull = PS2_CULLMODE_CCW;
+    NuLgtSurf[FX_BLEND_UV]->attrib.zmode = PS2_ZMODE_CMP;
+    NuLgtSurf[FX_BLEND_UV]->attrib.filter = 0;
+    NuLgtSurf[FX_BLEND_UV]->attrib.lighting = 2;
+    NuLgtSurf[FX_BLEND_UV]->attrib.colour = 1;
     NuLgtSurf[FX_BLEND_UV]->attrib.uvmode = 1;
+    NuLgtSurf[FX_BLEND_UV]->attrib.utc = 1;
+    NuLgtSurf[FX_BLEND_UV]->attrib.vtc = 1;
+    NuLgtSurf[FX_BLEND_UV]->alpha = FX_SURFACE_ALPHA;
+    NuLgtSurf[FX_BLEND_UV]->attrib.alpha = 1;
+    NuLgtSurf[FX_BLEND_UV]->attrib.afail = 1;
+    NuLgtSurf[FX_BLEND_UV]->sort_pri = FX_PRIORITY;
+    NuLgtSurf[FX_BLEND_UV]->tid = NuLgtHSurf[FX_BLEND_UV];
     NuMtlUpdate(NuLgtSurf[FX_BLEND_UV]);
+
     SCREEN_SURFACE(FX_FLARE, NUTEX_RTT24, PS2_ZMODE_DISABLED, 1, 1, FX_BLUR_ALPHA);
     NuMtlUpdate(NuLgtSurf[FX_FLARE]);
 }
@@ -683,13 +741,11 @@ void NuLightHaze(int depth, int paused)
 {
     int i, j;
     int x0, x1, x2, x3, y0, y1, y2, y3;
-    int dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3;
-    int baseX, baseY, right;
-    HazePoint *p0, *p1;
+    int nextPhaseColumn, nextRow;
     int upload;
-    unsigned int colour;
+    unsigned int colour = HazeColour;
+    int left, right, top;
 
-    colour = HazeColour;
     if (!(colour >> 24))
         return;
     upload = txupload_on;
@@ -699,32 +755,40 @@ void NuLightHaze(int depth, int paused)
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackBuff);
         BeginHaze();
         for (i = 0; i < HAZE_COLS; i++) {
+            nextPhaseColumn = i + 1;
             for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4); j++) {
-                p0 = &Hazetab[j][i];
-                p1 = &Hazetab[j][i + 1];
-                dx0 = (int)(SIN16(p0[0].x) * Hazeampx) - 8;
-                dx1 = (int)(SIN16(p1[0].x) * Hazeampx) - 8;
-                dx2 = (int)(SIN16(p0[HAZE_PHASE_COLS].x) * Hazeampx) - 8;
-                dx3 = (int)(SIN16(p1[HAZE_PHASE_COLS].x) * Hazeampx) - 8;
-                dy0 = (int)(COS16(p0[0].y) * Hazeampy) - 8;
-                dy1 = (int)(COS16(p1[0].y) * Hazeampy) - 8;
-                dy2 = (int)(COS16(p0[HAZE_PHASE_COLS].y) * Hazeampy) - 8;
-                dy3 = (int)(COS16(p1[HAZE_PHASE_COLS].y) * Hazeampy) - 8;
-                baseX = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
-                baseY = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
-                x0 = baseX + i * HAZE_CELL_WIDTH * SUBPIXEL + dx0;
-                x1 = baseX + (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + dx1;
-                x2 = baseX + i * HAZE_CELL_WIDTH * SUBPIXEL + dx2;
-                x3 = baseX + (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + dx3;
-                y0 = baseY + j * HAZE_CELL_HEIGHT * SUBPIXEL + dy0;
-                y1 = baseY + j * HAZE_CELL_HEIGHT * SUBPIXEL + dy1;
-                y2 = baseY + (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + dy2;
-                y3 = baseY + (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + dy3;
+                int columnX = i * (HAZE_CELL_WIDTH * SUBPIXEL);
+                int rightColumn = i + 1;
+                int dx0, dx1, dx2, xOffset, dx3;
+                int dy0, dy1, dy2, yOffset, dy3;
+
+                /* Sample the four phase pairs and centre the texels on half pixels. */
+                nextRow = j + 1;
+                dx0 = (int)(SIN16(Hazetab[j][i].x) * Hazeampx) - SUBPIXEL / 2;
+                dx1 = (int)(SIN16(Hazetab[j][nextPhaseColumn].x) * Hazeampx) - SUBPIXEL / 2;
+                dx2 = (int)(SIN16(Hazetab[nextRow][i].x) * Hazeampx) - SUBPIXEL / 2;
+                xOffset = (int)(SIN16(Hazetab[nextRow][nextPhaseColumn].x) * Hazeampx);
+                dx3 = xOffset - SUBPIXEL / 2;
+                dy0 = (int)(COS16(Hazetab[j][i].y) * Hazeampy) - SUBPIXEL / 2;
+                dy1 = (int)(COS16(Hazetab[j][nextPhaseColumn].y) * Hazeampy) - SUBPIXEL / 2;
+                dy2 = (int)(COS16(Hazetab[nextRow][i].y) * Hazeampy) - SUBPIXEL / 2;
+                yOffset = (int)(COS16(Hazetab[nextRow][nextPhaseColumn].y) * Hazeampy);
+                dy3 = yOffset - SUBPIXEL / 2;
+                left = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) * SUBPIXEL;
+                top = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) * SUBPIXEL;
+                x0 = columnX + left + dx0;
+                x1 = rightColumn * (HAZE_CELL_WIDTH * SUBPIXEL) + left + dx1;
+                x2 = columnX + left + dx2;
+                x3 = rightColumn * (HAZE_CELL_WIDTH * SUBPIXEL) + left + dx3;
+                y0 = j * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy0;
+                y1 = j * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy1;
+                y2 = nextRow * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy2;
+                y3 = nextRow * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy3;
                 HazeWhite();
                 HAZE_VERTEX(x0, y0, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-                HAZE_VERTEX(x1, y1, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
-                HAZE_VERTEX(x3, y3, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x1, y1, rightColumn * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(nextRow * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x3, y3, rightColumn * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(nextRow * HAZE_CELL_HEIGHT), 0);
             }
         }
         x0 = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
@@ -733,23 +797,23 @@ void NuLightHaze(int depth, int paused)
         HazeWhite();
         HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
         HAZE_VERTEX(x0 + 64, y0, 3.5f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
-        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(x0 + 64, y0 + (PS2_REZ_H << 4), 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0, (PS2_REZ_H << 4) + y0, 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0 + 64, (PS2_REZ_H << 4) + y0, 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
         HazeWhite();
         HAZE_VERTEX(right - 64, y0, 636.0f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
         HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
-        HAZE_VERTEX(right - 64, y0 + (PS2_REZ_H << 4), 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right - 64, (PS2_REZ_H << 4) + y0, 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, (PS2_REZ_H << 4) + y0, 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
         HazeWhite();
         HAZE_VERTEX(x0, y0, 0.0f, 0.5f, GS_ADC);
         HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.5f, GS_ADC);
         HAZE_VERTEX(x0, y0 + 48, 0.0f, 2.5f, 0);
         HAZE_VERTEX(right, y0 + 48, HAZE_U_MAX, 2.5f, 0);
         HazeWhite();
-        HAZE_VERTEX(x0, y0 + ((PS2_REZ_H - 3) << 4), 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
-        HAZE_VERTEX(right, y0 + ((PS2_REZ_H - 3) << 4), HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
-        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0, ((PS2_REZ_H - 3) << 4) + y0, 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(right, ((PS2_REZ_H - 3) << 4) + y0, HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(x0, (PS2_REZ_H << 4) + y0, 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, (PS2_REZ_H << 4) + y0, HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
         GIF_END(DRAW_PTR);
         END_EFFECTS();
     }
@@ -775,14 +839,15 @@ void NuLightHaze(int depth, int paused)
 /* Project queued haze quads into the distortion pass and composite the result. */
 void NuLightPolyHaze(int paused)
 {
+    int i, j;
+    int x0, x1, x2, x3, y0, y1, y2, y3;
+    int nextPhaseColumn, nextRow;
+    int upload;
     NUVEC4 *v;
     NUMTX *view;
     NUVIEWPORT *vp;
     float clipX, clipY, scale;
-    int i, j, upload;
-    int x0, x1, x2, x3, y0, y1, y2, y3;
-    int dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3;
-    int baseX, baseY, right;
+    int left, right, top;
 
     if (!NuLightHazePolyCnt)
         return;
@@ -794,30 +859,40 @@ void NuLightPolyHaze(int paused)
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackBuff);
         BeginHaze();
         for (i = 0; i < HAZE_COLS; i++) {
+            nextPhaseColumn = i + 1;
             for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4); j++) {
-                dx0 = (int)(SIN16(Hazetab[j][i].x) * Hazeampx) - 8;
-                dx1 = (int)(SIN16(Hazetab[j][i + 1].x) * Hazeampx) - 8;
-                dx2 = (int)(SIN16(Hazetab[j + 1][i].x) * Hazeampx) - 8;
-                dx3 = (int)(SIN16(Hazetab[j + 1][i + 1].x) * Hazeampx) - 8;
-                dy0 = (int)(COS16(Hazetab[j][i].y) * Hazeampy) - 8;
-                dy1 = (int)(COS16(Hazetab[j][i + 1].y) * Hazeampy) - 8;
-                dy2 = (int)(COS16(Hazetab[j + 1][i].y) * Hazeampy) - 8;
-                dy3 = (int)(COS16(Hazetab[j + 1][i + 1].y) * Hazeampy) - 8;
-                baseX = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
-                baseY = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
-                x0 = i * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx0;
-                x1 = (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx1;
-                x2 = i * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx2;
-                x3 = (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx3;
-                y0 = j * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy0;
-                y1 = j * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy1;
-                y2 = (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy2;
-                y3 = (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy3;
+                int columnX = i * (HAZE_CELL_WIDTH * SUBPIXEL);
+                int rightColumn = i + 1;
+                int dx0, dx1, dx2, xOffset, dx3;
+                int dy0, dy1, dy2, yOffset, dy3;
+
+                /* Sample the four phase pairs and centre the texels on half pixels. */
+                nextRow = j + 1;
+                dx0 = (int)(SIN16(Hazetab[j][i].x) * Hazeampx) - SUBPIXEL / 2;
+                dx1 = (int)(SIN16(Hazetab[j][nextPhaseColumn].x) * Hazeampx) - SUBPIXEL / 2;
+                dx2 = (int)(SIN16(Hazetab[nextRow][i].x) * Hazeampx) - SUBPIXEL / 2;
+                xOffset = (int)(SIN16(Hazetab[nextRow][nextPhaseColumn].x) * Hazeampx);
+                dx3 = xOffset - SUBPIXEL / 2;
+                dy0 = (int)(COS16(Hazetab[j][i].y) * Hazeampy) - SUBPIXEL / 2;
+                dy1 = (int)(COS16(Hazetab[j][nextPhaseColumn].y) * Hazeampy) - SUBPIXEL / 2;
+                dy2 = (int)(COS16(Hazetab[nextRow][i].y) * Hazeampy) - SUBPIXEL / 2;
+                yOffset = (int)(COS16(Hazetab[nextRow][nextPhaseColumn].y) * Hazeampy);
+                dy3 = yOffset - SUBPIXEL / 2;
+                left = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) * SUBPIXEL;
+                top = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) * SUBPIXEL;
+                x0 = columnX + left + dx0;
+                x1 = rightColumn * (HAZE_CELL_WIDTH * SUBPIXEL) + left + dx1;
+                x2 = columnX + left + dx2;
+                x3 = rightColumn * (HAZE_CELL_WIDTH * SUBPIXEL) + left + dx3;
+                y0 = j * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy0;
+                y1 = j * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy1;
+                y2 = nextRow * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy2;
+                y3 = nextRow * (HAZE_CELL_HEIGHT * SUBPIXEL) + top + dy3;
                 HazeClear();
                 HAZE_VERTEX(x0, y0, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-                HAZE_VERTEX(x1, y1, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
-                HAZE_VERTEX(x3, y3, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x1, y1, rightColumn * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(nextRow * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x3, y3, rightColumn * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(nextRow * HAZE_CELL_HEIGHT), 0);
             }
         }
         x0 = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
@@ -826,23 +901,23 @@ void NuLightPolyHaze(int paused)
         HazeClear();
         HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
         HAZE_VERTEX(x0 + 64, y0, 3.5f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
-        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(x0 + 64, y0 + (PS2_REZ_H << 4), 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0, (PS2_REZ_H << 4) + y0, 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0 + 64, (PS2_REZ_H << 4) + y0, 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
         HazeClear();
         HAZE_VERTEX(right - 64, y0, 636.0f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
         HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
-        HAZE_VERTEX(right - 64, y0 + (PS2_REZ_H << 4), 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right - 64, (PS2_REZ_H << 4) + y0, 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, (PS2_REZ_H << 4) + y0, 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
         HazeClear();
         HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
         HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
         HAZE_VERTEX(x0, y0 + 48, 0.0f, 2.5f, 0);
         HAZE_VERTEX(right, y0 + 48, HAZE_U_MAX, 2.5f, 0);
         HazeClear();
-        HAZE_VERTEX(x0, y0 + ((PS2_REZ_H - 3) << 4), 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
-        HAZE_VERTEX(right, y0 + ((PS2_REZ_H - 3) << 4), HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
-        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0, ((PS2_REZ_H - 3) << 4) + y0, 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(right, ((PS2_REZ_H - 3) << 4) + y0, HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(x0, (PS2_REZ_H << 4) + y0, 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, (PS2_REZ_H << 4) + y0, HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
         GIF_END(DRAW_PTR);
         txupload_on = 1;
         NuRndrStreamAddMtl(rndrstream_3d, NuLightHazePolymtl);
@@ -885,18 +960,20 @@ void NuLightPolyHaze(int paused)
                 v[3].y = v[5].y;
                 v[3].z = v[5].z;
                 if (v[0].x > 0.0f && v[1].x < GS_COORD_MAX && v[0].y > 0.0f && v[2].y < GS_COORD_MAX) {
+                    int k;
+
                     *DRAW_PTR.u32++ = 0;
                     *DRAW_PTR.u32++ = 0;
                     *DRAW_PTR.u32++ = 0;
                     *DRAW_PTR.u32++ = 160;
-                    for (j = 0; j < 4; j++) {
-                        *DRAW_PTR.f32++ = NuLightHazePolyus[j];
-                        *DRAW_PTR.f32++ = NuLightHazePolyvs[j];
+                    for (k = 0; k < 4; k++) {
+                        *DRAW_PTR.f32++ = NuLightHazePolyus[k];
+                        *DRAW_PTR.f32++ = NuLightHazePolyvs[k];
                         *DRAW_PTR.f32++ = 1.0f;
                         *DRAW_PTR.u32++ = 0;
-                        NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
+                        NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[k]);
                         DRAW_PTR.ivec3++;
-                        if (j < 2)
+                        if (k < 2)
                             *DRAW_PTR.u32++ = GS_ADC;
                         else
                             *DRAW_PTR.u32++ = 0;
@@ -995,16 +1072,13 @@ NUCOLOUR32 NuLgtCalcFogCol(NUVEC *v)
 
 /* Rotate one meridian sample and use vertical normals at the polar caps. */
 #define FOG_MESH_VERTEX(vertex, azimuth, angle) { \
-    float radius = SIN16(angle); \
-    float height = COS16(angle); \
-    float x, z, inv; \
+    radius = SIN16(angle); \
+    height = COS16(angle); \
     if (height < FOG_FLOOR) \
         height = FOG_FLOOR; \
-    x = COS16(azimuth) * radius; \
-    z = SIN16(azimuth) * radius; \
-    (vertex).pnt.x = x - z; \
+    (vertex).pnt.x = COS16(azimuth) * radius - SIN16(azimuth) * radius; \
     (vertex).pnt.y = height - FOG_MESH_DROP; \
-    (vertex).pnt.z = z + x; \
+    (vertex).pnt.z = SIN16(azimuth) * radius + COS16(azimuth) * radius; \
     if ((angle) <= FOG_RING) { \
         (vertex).nrm.x = 0.0f; \
         (vertex).nrm.y = 1.0f; \
@@ -1021,16 +1095,17 @@ NUCOLOUR32 NuLgtCalcFogCol(NUVEC *v)
         (vertex).nrm.y = (vertex).pnt.y * inv; \
         (vertex).nrm.z = (vertex).pnt.z * inv; \
     } \
+    (vertex).diffuse = FOG_VERTEX_COLOUR + (azimuth); \
     (vertex).tc[0] = 0.0f; \
     (vertex).tc[1] = 0.0f; \
-    (vertex).diffuse = FOG_VERTEX_COLOUR + (azimuth); \
 }
 
 /* Make 32 meridian strips and compile them into the static fog packet. */
 void NuLgtCreateFogMesh(void)
 {
     NUVTX_TC1 vertices[FOG_VERTEX_CAPACITY];
-    int size, azimuth, angle, count = 0;
+    float radius, height, inv;
+    int size, count = 0, azimuth, angle;
 
     for (azimuth = 0; azimuth < NU_TURN; azimuth += FOG_STEP) {
         for (angle = 0; angle <= NU_HALF_TURN; angle += FOG_RING) {
@@ -1098,177 +1173,21 @@ void NuLgtColFogDraw(void)
     NuCameraSetEx(&global_camera, 1);
 }
 
-/* Project the near and far planes with the alternating sample offset. */
-#define FOG_DEPTH_RANGE(scaling, projection, nearZ, farZ) { \
-    float a, b, offset; \
-    a = (projection)->_22 * (scaling)->_22 + (scaling)->_32; \
-    b = (projection)->_32 * (scaling)->_22; \
-    if (tflip < FOG_JITTER_LIMIT) { \
-        offset = tflip * FOG_JITTER; \
-        (nearZ) = (int)(b / (NuRndrFogNear + offset) + a); \
-        (farZ) = (int)(b / (NuRndrFogFar + offset) + a); \
-    } else { \
-        (nearZ) = (int)(b / NuRndrFogNear + a); \
-        (farZ) = (int)(b / NuRndrFogFar + a); \
-    } \
-}
-
-/* Sample the custom palette or build a depth-dependent alpha ramp. */
-static inline void FogPalette(NUCOLOUR32 *pal, int nearZ, int farZ, int base, int shift, int reverse)
-{
-    int i, index, z, step;
-    unsigned int amount, grey, red, green, blue, alpha;
-    float bias, scale;
-
-    /* Scan from the highest depth down. Custom palettes are always written
-     * forwards. The full-width pass reverses the generated ramps. */
-    if (NuLgtFogPal) {
-        const NUCOLOUR32 *ramp = NuLgtFogPal;
-
-        bias = tflip ? 0.0f : (float)(2 << shift);
-        scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
-        z = base + ((FOG_PALETTE - 1) << shift);
-        step = 1 << shift;
-        for (i = FOG_PALETTE - 1; i >= 0; i--, z -= step) {
-            if (z >= nearZ || z <= farZ) {
-                *pal++ = ramp[FOG_PALETTE - 1];
-            } else {
-                amount = (int)((nearZ - z + bias) * scale);
-                if (amount >= FOG_FIXED_ONE)
-                    amount = FOG_FIXED_ONE - 1;
-                *pal++ = ramp[amount >> 8];
-            }
-        }
-        return;
-    }
-
-    bias = tflip ? 0.0f : (float)(2 << shift);
-    if (NuLgtShadeFog) {
-        scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
-        z = base + ((FOG_PALETTE - 1) << shift);
-        step = 1 << shift;
-        for (i = FOG_PALETTE - 1; i >= 0; i--, z -= step) {
-            index = reverse ? i : FOG_PALETTE - 1 - i;
-            if (z >= nearZ)
-                pal[index] = FOG_SHADE_NEAR;
-            else if (z <= farZ)
-                pal[index] = GS_NEUTRAL;
-            else {
-                amount = (int)((nearZ - z) * scale);
-                if (amount > FOG_FIXED_ONE)
-                    amount = FOG_FIXED_ONE;
-                grey = amount >> 9;
-                pal[index] = (((128 * amount) >> 16) << 24) + (grey << 16) + (grey << 8) + grey;
-            }
-        }
-    } else {
-        scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
-        blue = NuRndrFogCol & 0xff0000;
-        green = NuRndrFogCol & 0xff00;
-        red = NuRndrFogCol & 0xff;
-        alpha = (unsigned int)NuRndrFogCol >> 24;
-        z = base + ((FOG_PALETTE - 1) << shift);
-        step = 1 << shift;
-        for (i = FOG_PALETTE - 1; i >= 0; i--, z -= step) {
-            index = reverse ? i : FOG_PALETTE - 1 - i;
-            if (z >= nearZ)
-                pal[index] = ((alpha >> 1) << 24) + blue + green + red;
-            else if (z <= farZ)
-                pal[index] = NuRndrFogCol;
-            else {
-                amount = (int)((nearZ - z + bias) * scale);
-                if (amount > FOG_FIXED_ONE)
-                    amount = FOG_FIXED_ONE;
-                pal[index] = (((alpha * amount) >> 16) << 24) + blue + green + red;
-            }
-        }
-    }
-}
-
 /* Select the last depth below the near plane at the current palette precision. */
 static inline int FogCutoff(int nearZ, int shift)
 {
     return (((nearZ - 1) >> shift) << shift) - 1;
 }
 
-/* Draw the ten screen strips from the narrow or full-width fog texture. */
-static inline void FogStrips(int surface, int height, int z)
-{
-    int i;
-    float left, right;
-
-    for (i = 0; i < FOG_STRIPS; i++) {
-        if (surface == FX_FOG_N) {
-            left = i * FOG_STRIP_WIDTH;
-            right = left + FOG_STRIP_WIDTH;
-            left += FOG_X;
-            right += FOG_X;
-        } else {
-            left = i * (float)FOG_TILE;
-            right = left + FOG_TILE;
-        }
-        NuRndrRectUV3di((i << 10) - 4, -4, FOG_TILE << 4, (height << 4) - 8,
-                        left / FX_TEXTURE_WIDTH, 0.0f, right / FX_TEXTURE_WIDTH,
-                        (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H), GS_NEUTRAL, z);
-    }
-}
-
-/* Composite a palette surface, optionally making a separate copy for haze. */
-static inline void DrawFogSurface(int surface, int height, int nearZ, int shift)
-{
-    if (NuRndrFogCol) {
-        if (NuLgtShadeFog) {
-            NuLgtSurf[surface]->vuattr.f32[3] = FogCutoff(nearZ, shift);
-            NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[surface]);
-            LightAlpha(FOG_ALPHA);
-            NuLgtColFogDraw();
-        } else {
-            NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[surface]);
-            LightAlpha(FOG_ALPHA);
-            FogStrips(surface, height, FogCutoff(nearZ, shift));
-        }
-    }
-    if (((unsigned int)HazeColour >> 24) || NuRndrFogBlur) {
-        NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_HAZE_COPY]);
-        NuLigthSetModeMask(NuLgtHSurf[FX_HAZE_COPY], 1, 0, 1);
-        NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[surface]);
-        LightAlpha(FOG_ALPHA);
-        FogStrips(surface, height, GS_Z_MAX);
-    }
-}
-
-/* Isolate each bit of the scaled depth using the frame and depth masks. */
-static inline void WriteFogBits(int base, int shift, int shade)
-{
-    int i, j, mask, z;
-
-    for (i = 0; i < FOG_DEPTH_BITS; i++) {
-        if (shade)
-            NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_SHADE_TARGET]);
-        NuRndrStreamAddMtl(rndrstream_3d, NuLightAddMat);
-        mask = ~(0x80000000U >> i);
-        NuLigthSetModeMask(NuLgtHSurf[shade ? FX_SHADE_TARGET : FX_DEPTH_TARGET], 1, mask, 1);
-        z = base + (FOG_Z_LIMIT >> (i + 16 - shift));
-        for (j = 0; j < FOG_TILES; j++)
-            NuRndrRectUV3di(((FOG_X + j * FOG_TILE) << 4) - 4, -4, FOG_TILE << 4, PS2_REZ_H << 4,
-                            0.0f, 0.0f, 0.0f, 0.0f, shade ? -1 : 0xff000000, z);
-        if (i < FOG_DEPTH_BITS - 1) {
-            if (shade)
-                NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_DEPTH_TARGET]);
-            NuRndrStreamAddMtl(rndrstream_3d, NuLgtGreyMat);
-            NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 0, ~((128 << shift) >> i), 1);
-            DRAW_PTR.voidptr = vpDmaTag_Call(DRAW_PTR.voidptr, NuLgtFxFogClr);
-        }
-    }
-}
-
 /* Extract eight depth bits into a narrow texture and composite fog and blur. */
 void NuLightFogDrawN(int paused)
 {
-    int nearZ, farZ, shift, base, height, upload, i;
+    int top = 0;
+    int base, shift, upload, height;
+    int nearZ, farZ, step, z, i, j;
     NUCOLOUR32 *pal;
     NUMTX *scaling, *projection;
-    float range, u;
+    float a, b, range, scale;
 
     if (NuRndrFogFar <= NuRndrFogNear)
         return;
@@ -1282,9 +1201,19 @@ void NuLightFogDrawN(int paused)
     scaling = NuCameraGetScalingMtx();
     projection = NuCameraGetProjectionMtx();
     upload = txupload_on;
+    b = projection->_32 * scaling->_22;
+    a = projection->_22 * scaling->_22 + scaling->_32;
     txupload_on = 0;
     height = nurndr_pixel_height;
-    FOG_DEPTH_RANGE(scaling, projection, nearZ, farZ);
+    if (tflip < FOG_JITTER_LIMIT) {
+        float offset = tflip * FOG_JITTER;
+
+        nearZ = (int)(b / (NuRndrFogNear + offset) + a);
+        farZ = (int)(b / (NuRndrFogFar + offset) + a);
+    } else {
+        nearZ = (int)(b / NuRndrFogNear + a);
+        farZ = (int)(b / NuRndrFogFar + a);
+    }
     range = nearZ - farZ;
     if (range < 256.0f)
         shift = 0;
@@ -1295,7 +1224,7 @@ void NuLightFogDrawN(int paused)
     while ((((farZ >> (shift + 8) << 8) + 255) << shift) < nearZ)
         shift++;
     base = farZ >> (shift + 8) << (shift + 8);
-    if ((shift == 7 || shift == 8) && farZ < FOG_G_THRESHOLD) {
+    if (shift >= 7 && shift <= 8 && farZ < FOG_G_THRESHOLD) {
         txupload_on = upload;
         NuScratchRelease();
         NuScratchRelease();
@@ -1303,9 +1232,78 @@ void NuLightFogDrawN(int paused)
         NuLightFogDrawG(paused);
         return;
     }
-    FogPalette(pal, nearZ, farZ, base, shift, 0);
+    if (NuLgtFogPal) {
+        float bias = tflip ? 0.0f : (float)(2 << shift);
+
+        scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+        z = base + ((FOG_PALETTE - 1) << shift);
+        step = 1 << shift;
+        for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+            if (z >= nearZ) {
+                pal[i] = NuLgtFogPal[FOG_PALETTE - 1];
+            } else if (z <= farZ) {
+                pal[i] = NuLgtFogPal[FOG_PALETTE - 1];
+            } else {
+                unsigned int amount = (int)((nearZ - z + bias) * scale);
+
+                if (amount > FOG_FIXED_ONE - 1) {
+                    amount = FOG_FIXED_ONE - 1;
+                }
+                pal[i] = NuLgtFogPal[amount >> 8];
+            }
+        }
+    } else {
+        float bias = tflip ? 0.0f : (float)(2 << shift);
+        unsigned int amount, grey, alpha;
+
+        if (NuLgtShadeFog) {
+            alpha = 128;
+            scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+            z = base + ((FOG_PALETTE - 1) << shift);
+            step = 1 << shift;
+            for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+                if (z >= nearZ) {
+                    pal[i] = FOG_SHADE_NEAR;
+                } else if (z <= farZ) {
+                    pal[i] = GS_NEUTRAL;
+                } else {
+                    amount = (int)((nearZ - z) * scale);
+                    if (amount > FOG_FIXED_ONE) {
+                        amount = FOG_FIXED_ONE;
+                    }
+                    grey = amount >> 9;
+                    pal[i] = grey + (grey << 8) + (grey << 16) + (((alpha * amount) >> 16) << 24);
+                }
+            }
+        } else {
+            unsigned int red, green, blue;
+
+            alpha = (unsigned int)NuRndrFogCol >> 24;
+            red = NuRndrFogCol & 0xFF;
+            green = NuRndrFogCol & 0xFF00;
+            blue = NuRndrFogCol & 0xFF0000;
+            scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+            z = base + ((FOG_PALETTE - 1) << shift);
+            step = 1 << shift;
+            for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+                if (z >= nearZ) {
+                    pal[i] = (((alpha * (FOG_FIXED_ONE / 2)) >> 16) << 24) + red + green + blue;
+                } else if (z <= farZ) {
+                    pal[i] = NuRndrFogCol;
+                } else {
+                    amount = (int)((nearZ - z + bias) * scale);
+                    if (amount > FOG_FIXED_ONE) {
+                        amount = FOG_FIXED_ONE;
+                    }
+                    pal[i] = red + green + blue + (((alpha * amount) >> 16) << 24);
+                }
+            }
+        }
+    }
     NuTexPalChangeStreamTemp(NuLgtSurf[FX_FOG_N]->tid, pal);
     if (NuRndrBeginSceneEx(NuLgtHSurf[FX_DEPTH_TARGET], DEPTH_BUFFER, 0)) {
+        unsigned int highBit = 0x80000000U;
+
         START_EFFECTS();
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_DEPTH_COPY]);
         LightAlpha(0);
@@ -1315,38 +1313,105 @@ void NuLightFogDrawN(int paused)
             NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_SHADE_TARGET]);
             NuRndrStreamAddMtl(rndrstream_3d, NuLgtGreyMat);
             DRAW_PTR.voidptr = vpDmaTag_Call(DRAW_PTR.voidptr, NuLgtFxFogClr);
-            WriteFogBits(base, shift, 1);
+            for (j = 0; j < FOG_DEPTH_BITS; j++) {
+                int bit;
+
+                NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_SHADE_TARGET]);
+                NuRndrStreamAddMtl(rndrstream_3d, NuLightAddMat);
+                NuLigthSetModeMask(NuLgtHSurf[FX_SHADE_TARGET], 1, ~(highBit >> j), 1);
+                bit = j + 16;
+                for (i = 0; i < FOG_TILES; i++)
+                    NuRndrRectUV3di(((FOG_X + i * FOG_TILE) << 4) - 4, -4, FOG_TILE << 4, PS2_REZ_H << 4,
+                                    0.0f, 0.0f, 0.0f, 0.0f, -1, base + (FOG_Z_LIMIT >> (bit - shift)));
+                if (j < FOG_DEPTH_BITS - 1) {
+                    NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_DEPTH_TARGET]);
+                    NuRndrStreamAddMtl(rndrstream_3d, NuLgtGreyMat);
+                    NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 0, ~((128 << shift) >> j), 1);
+                    DRAW_PTR.voidptr = vpDmaTag_Call(DRAW_PTR.voidptr, NuLgtFxFogClr);
+                }
+            }
         } else {
-            WriteFogBits(base, shift, 0);
+            for (j = 0; j < FOG_DEPTH_BITS; j++) {
+                int bit;
+
+                NuRndrStreamAddMtl(rndrstream_3d, NuLightAddMat);
+                NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 1, ~(highBit >> j), 1);
+                bit = j + 16;
+                for (i = 0; i < FOG_TILES; i++)
+                    NuRndrRectUV3di(((FOG_X + i * FOG_TILE) << 4) - 4, -4, FOG_TILE << 4, PS2_REZ_H << 4,
+                                    0.0f, 0.0f, 0.0f, 0.0f, 0xff000000, base + (FOG_Z_LIMIT >> (bit - shift)));
+                if (j < FOG_DEPTH_BITS - 1) {
+                    NuRndrStreamAddMtl(rndrstream_3d, NuLgtGreyMat);
+                    NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 0, ~((128 << shift) >> j), 1);
+                    DRAW_PTR.voidptr = vpDmaTag_Call(DRAW_PTR.voidptr, NuLgtFxFogClr);
+                }
+            }
         }
         END_EFFECTS();
     }
-    if ((NuRndrFogCol || NuRndrFogBlur || ((unsigned int)HazeColour >> 24)) &&
+    if ((NuRndrFogCol || NuRndrFogBlur || (HazeColour >> 24)) &&
         NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
         START_EFFECTS();
-        DrawFogSurface(FX_FOG_N, height, nearZ, shift);
+        if (NuRndrFogCol) {
+            if (NuLgtShadeFog) {
+                NuLgtSurf[FX_FOG_N]->vuattr.f32[3] = FogCutoff(nearZ, shift);
+                NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_N]);
+                LightAlpha(FOG_ALPHA);
+                NuLgtColFogDraw();
+            } else {
+                NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_N]);
+                LightAlpha(FOG_ALPHA);
+                for (i = 0; i < FOG_STRIPS; i++) {
+                    float left = i * FOG_STRIP_WIDTH;
+                    float right = left + FOG_STRIP_WIDTH;
+                    left += FOG_X;
+                    right += FOG_X;
+                    NuRndrRectUV3di((i << 10) - 4, (top << 4) - 4, FOG_TILE << 4, (height << 4) - 8,
+                                    left / FX_TEXTURE_WIDTH, 0.0f, right / FX_TEXTURE_WIDTH,
+                                    (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H), GS_NEUTRAL, FogCutoff(nearZ, shift));
+                }
+            }
+        }
+        if ((HazeColour >> 24) || NuRndrFogBlur) {
+            NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_HAZE_COPY]);
+            NuLigthSetModeMask(NuLgtHSurf[FX_HAZE_COPY], 1, 0, 1);
+            NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_N]);
+            LightAlpha(FOG_ALPHA);
+            for (i = 0; i < FOG_STRIPS; i++) {
+                float left = i * FOG_STRIP_WIDTH;
+                float right = left + FOG_STRIP_WIDTH;
+                left += FOG_X;
+                right += FOG_X;
+                NuRndrRectUV3di((i << 10) - 4, (top << 4) - 4, FOG_TILE << 4, (height << 4) - 8,
+                                left / FX_TEXTURE_WIDTH, 0.0f, right / FX_TEXTURE_WIDTH,
+                                (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H), GS_NEUTRAL, GS_Z_MAX);
+            }
+        }
         END_EFFECTS();
     }
     if (NuRndrFogBlur && NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
+        float last;
+
         START_EFFECTS();
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackAlphaBuff);
         LightAlpha(BLUR_ALPHA);
         for (i = 0; i < FOG_STRIPS - 1; i++) {
-            u = i * (float)FOG_TILE;
-            NuRndrRectUV3di(i * FOG_TILE * SUBPIXEL - 4, -4, BLUR_SPAN * SUBPIXEL, (height << 4) - 8,
+            float u = i * (float)FOG_TILE;
+
+            NuRndrRectUV3di(i * FOG_TILE * SUBPIXEL - 4, (top << 4) - 4, BLUR_SPAN * SUBPIXEL, (height << 4) - 8,
                             (u + BLUR_OFFSET) / FX_TEXTURE_WIDTH, 0.5f / NuPower2(PS2_REZ_H),
                             (u + BLUR_SPAN + BLUR_OFFSET) / FX_TEXTURE_WIDTH, (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H),
                             NuRndrFogBlur + GS_WHITE, FogCutoff(nearZ, shift));
-            NuRndrRectUV3di((i * FOG_TILE + BLUR_SPAN) * SUBPIXEL - 4, -4,
+            NuRndrRectUV3di((i * FOG_TILE + BLUR_SPAN) * SUBPIXEL - 4, (top << 4) - 4,
                             BLUR_OFFSET * SUBPIXEL, (height << 4) - 8,
                             (u + FOG_TILE) / FX_TEXTURE_WIDTH, 0.5f / NuPower2(PS2_REZ_H),
                             (u + FOG_TILE + BLUR_OFFSET) / FX_TEXTURE_WIDTH, (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H),
                             NuRndrFogBlur + GS_WHITE, FogCutoff(nearZ, shift));
         }
-        u = i * (float)FOG_TILE;
-        NuRndrRectUV3di(i * FOG_TILE * SUBPIXEL - 4, -8, BLUR_SPAN * SUBPIXEL, (height << 4) - 8,
-                        (u + BLUR_OFFSET) / FX_TEXTURE_WIDTH, 0.5f / NuPower2(PS2_REZ_H),
-                        (u + BLUR_SPAN + BLUR_OFFSET) / FX_TEXTURE_WIDTH, (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H),
+        last = i * (float)FOG_TILE;
+        NuRndrRectUV3di(i * FOG_TILE * SUBPIXEL - 4, (top << 4) - 8, BLUR_SPAN * SUBPIXEL, (height << 4) - 8,
+                        (last + BLUR_OFFSET) / FX_TEXTURE_WIDTH, 0.5f / NuPower2(PS2_REZ_H),
+                        (last + BLUR_SPAN + BLUR_OFFSET) / FX_TEXTURE_WIDTH, (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H),
                         NuRndrFogBlur + GS_WHITE, FogCutoff(nearZ, shift));
         END_EFFECTS();
     }
@@ -1363,10 +1428,14 @@ void NuLightFogDrawN(int paused)
 /* Use the high depth byte to index full-width fog. */
 void NuLightFogDrawG(int paused)
 {
-    int i, height, nearZ, farZ, base, upload;
+    int top = 0;
+    int upload, height;
+    int shift = FOG_DEPTH_BITS;
+    int base;
+    int nearZ, farZ, step, z, i;
     NUCOLOUR32 *pal;
     NUMTX *scaling, *projection;
-    float u;
+    float a, b, scale;
 
     if (NuRndrFogFar <= NuRndrFogNear)
         return;
@@ -1379,32 +1448,141 @@ void NuLightFogDrawG(int paused)
     NuCameraGetPCSMtx();
     scaling = NuCameraGetScalingMtx();
     projection = NuCameraGetProjectionMtx();
-    height = nurndr_pixel_height;
     upload = txupload_on;
+    b = projection->_32 * scaling->_22;
+    a = projection->_22 * scaling->_22 + scaling->_32;
     txupload_on = 0;
-    FOG_DEPTH_RANGE(scaling, projection, nearZ, farZ);
+    height = nurndr_pixel_height;
+    if (tflip < FOG_JITTER_LIMIT) {
+        float offset = tflip * FOG_JITTER;
+
+        nearZ = (int)(b / (NuRndrFogNear + offset) + a);
+        farZ = (int)(b / (NuRndrFogFar + offset) + a);
+    } else {
+        nearZ = (int)(b / NuRndrFogNear + a);
+        farZ = (int)(b / NuRndrFogFar + a);
+    }
     if (farZ > 32768)
         farZ = 32768;
     if (nearZ > 65535)
         nearZ = 65535;
     base = (farZ >> 16) << 16;
-    FogPalette(pal, nearZ, farZ, base, 8, 1);
+    if (NuLgtFogPal) {
+        float bias = tflip ? 0.0f : (float)(2 << shift);
+
+        scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+        z = base + ((FOG_PALETTE - 1) << shift);
+        step = 1 << shift;
+        for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+            if (z >= nearZ) {
+                pal[i] = NuLgtFogPal[FOG_PALETTE - 1];
+            } else if (z <= farZ) {
+                pal[i] = NuLgtFogPal[FOG_PALETTE - 1];
+            } else {
+                unsigned int amount = (int)((nearZ - z + bias) * scale);
+
+                if (amount > FOG_FIXED_ONE - 1) {
+                    amount = FOG_FIXED_ONE - 1;
+                }
+                pal[i] = NuLgtFogPal[amount >> 8];
+            }
+        }
+    } else {
+        float bias = tflip ? 0.0f : (float)(2 << shift);
+        unsigned int amount, grey, alpha;
+
+        if (NuLgtShadeFog) {
+            alpha = 128;
+            scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+            z = base + ((FOG_PALETTE - 1) << shift);
+            step = 1 << shift;
+            for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+                if (z >= nearZ) {
+                    pal[FOG_PALETTE - 1 - i] = FOG_SHADE_NEAR;
+                } else if (z <= farZ) {
+                    pal[FOG_PALETTE - 1 - i] = GS_NEUTRAL;
+                } else {
+                    amount = (int)((nearZ - z) * scale);
+                    if (amount > FOG_FIXED_ONE) {
+                        amount = FOG_FIXED_ONE;
+                    }
+                    grey = amount >> 9;
+                    pal[FOG_PALETTE - 1 - i] = grey + (grey << 8) + (grey << 16) + (((alpha * amount) >> 16) << 24);
+                }
+            }
+        } else {
+            unsigned int red, green, blue;
+
+            alpha = (unsigned int)NuRndrFogCol >> 24;
+            red = NuRndrFogCol & 0xFF;
+            green = NuRndrFogCol & 0xFF00;
+            blue = NuRndrFogCol & 0xFF0000;
+            scale = (float)FOG_FIXED_ONE / (nearZ - farZ);
+            z = base + ((FOG_PALETTE - 1) << shift);
+            step = 1 << shift;
+            for (i = 0; i < FOG_PALETTE; i++, z -= step) {
+                if (z >= nearZ) {
+                    pal[FOG_PALETTE - 1 - i] = (((alpha * (FOG_FIXED_ONE / 2)) >> 16) << 24) + red + green + blue;
+                } else if (z <= farZ) {
+                    pal[FOG_PALETTE - 1 - i] = NuRndrFogCol;
+                } else {
+                    amount = (int)((nearZ - z + bias) * scale);
+                    if (amount > FOG_FIXED_ONE) {
+                        amount = FOG_FIXED_ONE;
+                    }
+                    pal[FOG_PALETTE - 1 - i] = red + green + blue + (((alpha * amount) >> 16) << 24);
+                }
+            }
+        }
+    }
     NuTexPalChangeStreamTemp(NuLgtSurf[FX_FOG_G]->tid, pal);
     if (NuRndrBeginSceneEx(NuLgtHSurf[FX_FOG_16], DEPTH_BUFFER, 0)) {
         START_EFFECTS();
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_Z16]);
         for (i = 0; i < 40; i++) {
-            u = i * 16.0f;
             NuRndrRectUV3di((i << 8) + 124, -4, 8 << 4, (nurndr_pixel_height << 4) - 8,
-                            u / FX_TEXTURE_WIDTH, 0.0f, (u + 8.0f) / FX_TEXTURE_WIDTH,
+                            i * 16.0f / FX_TEXTURE_WIDTH, 0.0f, (i * 16.0f + 8.0f) / FX_TEXTURE_WIDTH,
                             (float)PS2_REZ_H / NuPower2(PS2_REZ_H), GS_NEUTRAL, GS_Z_MAX);
         }
         END_EFFECTS();
     }
-    if ((NuRndrFogCol || NuRndrFogBlur || ((unsigned int)HazeColour >> 24)) &&
+    if ((NuRndrFogCol || NuRndrFogBlur || (HazeColour >> 24)) &&
         NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
         START_EFFECTS();
-        DrawFogSurface(FX_FOG_G, height, nearZ, FOG_DEPTH_BITS);
+        if (NuRndrFogCol) {
+            if (NuLgtShadeFog) {
+                NuLgtSurf[FX_FOG_G]->vuattr.f32[3] = FogCutoff(nearZ, shift);
+                NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_G]);
+                LightAlpha(FOG_ALPHA);
+                NuLgtColFogDraw();
+            } else {
+                NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_G]);
+                LightAlpha(FOG_ALPHA);
+                for (i = 0; i < FOG_STRIPS; i++) {
+                    float u = i * (float)FOG_TILE;
+                    float u1 = u + FOG_TILE;
+
+                    NuRndrRectUV3di((i << 10) - 4, (top << 4) - 4, FOG_TILE << 4, (height << 4) - 8,
+                                    u / FX_TEXTURE_WIDTH, 0.0f, u1 / FX_TEXTURE_WIDTH,
+                                    (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H), GS_NEUTRAL,
+                                    FogCutoff(nearZ, shift));
+                }
+            }
+        }
+        if ((HazeColour >> 24) || NuRndrFogBlur) {
+            NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_HAZE_COPY]);
+            NuLigthSetModeMask(NuLgtHSurf[FX_HAZE_COPY], 1, 0, 1);
+            NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_FOG_G]);
+            LightAlpha(FOG_ALPHA);
+            for (i = 0; i < FOG_STRIPS; i++) {
+                float u = i * (float)FOG_TILE;
+                float u1 = u + FOG_TILE;
+
+                NuRndrRectUV3di((i << 10) - 4, (top << 4) - 4, FOG_TILE << 4, (height << 4) - 8,
+                                u / FX_TEXTURE_WIDTH, 0.0f, u1 / FX_TEXTURE_WIDTH,
+                                (PS2_REZ_H - 0.5f) / NuPower2(PS2_REZ_H), GS_NEUTRAL, GS_Z_MAX);
+            }
+        }
         END_EFFECTS();
     }
     NuScratchRelease();
@@ -1496,21 +1674,29 @@ static inline void FadeSpots(void)
 static inline int SpotTileEnd(int x, int end)
 {
     if (end - x > FOG_TILE)
-        return (x + FOG_TILE) & ~(FOG_TILE - 1);
+        return (x + FOG_TILE) & 0xfffc0;
     return end;
+}
+
+/* Write the neutral vertex colour with the requested spot alpha. */
+static inline void SpotColour(int alpha)
+{
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = alpha;
 }
 
 /* Write the projected texture coordinates and packed position of a spot vertex. */
 static inline void SpotPoint(NUVEC4 *point, float z, int outer)
 {
     float u = (point->x - GS_CENTRE) / SUBPIXEL + (SCREEN_WIDTH * 0.5f + 0.5f);
-    float v = (point->y - GS_CENTRE) / SUBPIXEL + 112.0f;
 
     if (outer)
         *DRAW_PTR.f32++ = u / FX_TEXTURE_WIDTH;
     else
         *DRAW_PTR.f32++ = u * FOG_WIDTH / (SCREEN_WIDTH * FX_TEXTURE_WIDTH) + FOG_X / FX_TEXTURE_WIDTH;
-    *DRAW_PTR.f32++ = v / 255.0f;
+    *DRAW_PTR.f32++ = ((point->y - GS_CENTRE) / SUBPIXEL + 112.0f) / 255.0f;
     *DRAW_PTR.f32++ = 1.0f;
     *DRAW_PTR.f32++ = 0.0f;
     point->z = z;
@@ -1562,12 +1748,8 @@ static inline void SpotBorder(NUVEC4 *point, int sector)
 }
 
 /* Project one vertex of the fan into the GS coordinate range. */
-static inline void SpotProject(NUVEC4 *v, float scale, float z, int alpha)
+static inline void SpotProject(NUVEC4 *v, float scale, float z)
 {
-    *DRAW_PTR.u32++ = 128;
-    *DRAW_PTR.u32++ = 128;
-    *DRAW_PTR.u32++ = 128;
-    *DRAW_PTR.u32++ = alpha;
     NuVec4ScaleXYZVU0(v, &v[2], scale);
     if (v->x < 0.0f)
         v->x = 0.0f;
@@ -1580,100 +1762,23 @@ static inline void SpotProject(NUVEC4 *v, float scale, float z, int alpha)
     SpotPoint(v, z, 0);
 }
 
-/* Draw the spot fan and extend its rim for colour modulation. */
-static inline void SpotFan(LightSpot *spot, NUVEC4 *v, NUVEC *centre, NUMTX *pcs, float z)
-{
-    int centreAlpha = 255, edgeAlpha = 0;
-    int i, angle;
-    float scale;
-    VARIPTR rim;
-
-    AD_BEGIN(DRAW_PTR, VIF_FLUSH);
-    switch (spot->mode) {
-    case NULIGHT_MODE_MODCOL:
-        *DRAW_PTR.u64++ = SPOT_ALPHA_MODULATE;
-        if (spot->edgeAlpha) {
-            edgeAlpha = spot->edgeAlpha;
-            centreAlpha = MAX(255 - edgeAlpha, 128);
-        }
-        z = SPOT_MODULATE_Z;
-        break;
-    case NULIGHT_MODE_ADD:
-        *DRAW_PTR.u64++ = GS_ALPHA_ADD;
-        break;
-    default:
-        *DRAW_PTR.u64++ = SPOT_ALPHA_DEFAULT;
-        break;
-    }
-    *DRAW_PTR.u64++ = GS_ALPHA_1;
-    GIF_END(DRAW_PTR);
-    DIRECT_BEGIN(DRAW_PTR, VIF_FLUSHE);
-    DRAW_PTR.voidptr = gsBeginGifPacket(DRAW_PTR.voidptr, 0, 1, 1, GS_FAN, 0, 3, 1, 2, 5);
-    v[1].x = centre->x;
-    v[1].y = centre->y;
-    v[1].z = centre->z;
-    v[1].w = 1.0f;
-    NuVec4MtxTransformVU0(&v[1], &v[1], pcs);
-    scale = 1.0f / v[1].w;
-    v[2].x = v[1].x;
-    v[2].y = v[1].y;
-    v[2].z = v[1].z;
-    v[2].w = v[1].w;
-    SpotProject(v, scale, z, centreAlpha);
-    rim = DRAW_PTR;
-    for (i = 0; i <= SPOT_SECTORS; i++) {
-        angle = i * (NU_TURN / SPOT_SECTORS);
-        v[2].x = v[1].x + COS16(angle) * SPOT_X_SCALE * spot->size * spot->scale;
-        v[2].y = v[1].y + SIN16(angle) * SPOT_Y_SCALE * spot->size;
-        SpotProject(v, scale, z, edgeAlpha);
-    }
-    GIF_END(DRAW_PTR);
-    if (spot->mode == NULIGHT_MODE_MODCOL) {
-        DIRECT_BEGIN(DRAW_PTR, VIF_FLUSHE);
-        DRAW_PTR.voidptr = gsBeginGifPacket(DRAW_PTR.voidptr, 0, 1, 1, GIF_STRIP, 0, 3, 1, 2, 5);
-        for (i = 0; i <= SPOT_SECTORS; i++) {
-            unsigned int x, y;
-
-            /* Copy RGBAQ, ST and XYZ2 from the fan into the outer strip. */
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.f32++ = *rim.f32++;
-            *DRAW_PTR.f32++ = *rim.f32++;
-            *DRAW_PTR.f32++ = *rim.f32++;
-            *DRAW_PTR.f32++ = *rim.f32++;
-            x = *rim.u32++;
-            *DRAW_PTR.u32++ = x;
-            y = *rim.u32++;
-            *DRAW_PTR.u32++ = y;
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.u32++ = *rim.u32++;
-            *DRAW_PTR.u32++ = 128;
-            *DRAW_PTR.u32++ = 128;
-            *DRAW_PTR.u32++ = 128;
-            *DRAW_PTR.u32++ = edgeAlpha;
-            v->x = x;
-            v->y = y;
-            SpotBorder(v, i);
-            SpotPoint(v, z, 1);
-        }
-        GIF_END(DRAW_PTR);
-    }
-}
-
 /* Project active spots and build a per-spot depth palette and light fan. */
 void NuLightProcessSpot(int paused)
 {
     NUVEC4 *v;
     NUVEC *points;
     NUMTX *pcs, *scaling, *projection, *view;
-    LightSpot *spot;
+    float depth;
+    int base;
     NUCOLOUR32 *pal;
-    int i, j, upload, left, right, top, bottom, x0, x1, nearZ, farZ, base, shift;
-    unsigned int colour, rgb, edge, factor;
-    float a, b, extent, fraction, depth, range, denom, step, sample;
-    int alpha, weight;
+    int i;
+    float b, a;
+    int shift, top, bottom, upload;
+    int left, right, x0, x1;
+    int j, k, bit, z;
+    unsigned int colour, rgb, edge;
+    int nearZ, farZ, alpha;
+    float extent, fraction, range, nearest, share, numerator, denom, step, sample;
 
     v = NuScratchAlloc32(8 * sizeof(NUVEC4));
     points = NuScratchAlloc32(8 * sizeof(NUVEC));
@@ -1691,30 +1796,28 @@ void NuLightProcessSpot(int paused)
     else
         FadeSpots();
     for (i = 0; i < SPOT_COUNT; i++) {
-        spot = &NuLightSpots[i];
-        if (!spot->active)
+        if (!NuLightSpots[i].active)
             continue;
-        spot->updated = 0;
-        colour = spot->colour;
-        alpha = ((colour >> 24) * spot->intensity) >> 14;
-        colour = (colour & 0xffffff) + (alpha << 24);
-        v[2].x = spot->pos.x;
-        v[2].y = spot->pos.y;
-        v[2].z = spot->pos.z;
+        NuLightSpots[i].updated = 0;
+        colour = (((unsigned int)NuLightSpots[i].colour >> 24) * NuLightSpots[i].intensity) >> 14;
+        colour = (colour << 24) + (NuLightSpots[i].colour & 0xffffff);
+        v[2].x = NuLightSpots[i].pos.x;
+        v[2].y = NuLightSpots[i].pos.y;
+        v[2].z = NuLightSpots[i].pos.z;
         v[2].w = 1.0f;
         NuVec4MtxTransformVU0(&v[7], &v[2], view);
-        extent = spot->size * SPOT_EXTENT;
+        extent = NuLightSpots[i].size * SPOT_EXTENT;
         if (!(v[7].z + extent > 1.0f))
             continue;
         if (v[7].z < 1.0f) {
             fraction = (v[7].z + extent - 1.0f) / extent;
-            spot->size *= fraction;
+            NuLightSpots[i].size *= fraction;
             colour = (colour & 0xffffff) + ((int)((colour >> 24) * fraction) << 24);
             v[7].z = 1.0f;
         }
         points[1].x = v[7].x;
         points[1].y = v[7].y;
-        points[1].z = v[7].z + spot->size * SPOT_EXTENT;
+        points[1].z = v[7].z + NuLightSpots[i].size * SPOT_EXTENT;
         v[2].x = points[1].x;
         v[2].y = points[1].y;
         v[2].z = points[1].z;
@@ -1723,10 +1826,10 @@ void NuLightProcessSpot(int paused)
         NuVec4ScaleXYZVU0(&v[2], &v[2], 1.0f / v[2].w);
         NuTexCloneTempAddr(NuLgtLightMat[i + SPOT_COUNT]->tid, NuLgtSurf[FX_Z24]->tid);
         NuVec4MtxTransformVU0(&v[1], &v[7], pcs);
-        v->x = v[1].x - spot->size * SPOT_X_SCALE;
-        v->y = v[1].y - spot->size * SPOT_Y_SCALE;
-        v->z = v[1].x + spot->size * SPOT_X_SCALE;
-        v->w = v[1].y + spot->size * SPOT_Y_SCALE;
+        v->x = v[1].x - NuLightSpots[i].size * SPOT_X_SCALE;
+        v->z = v[1].x + NuLightSpots[i].size * SPOT_X_SCALE;
+        v->y = v[1].y - NuLightSpots[i].size * SPOT_Y_SCALE;
+        v->w = v[1].y + NuLightSpots[i].size * SPOT_Y_SCALE;
         NuVec4ScaleVU0(v, v, 1.0f / v[1].w);
         if (!(v->x < GS_CENTRE + (nurndr_pixel_width << 3) &&
               v->z > GS_CENTRE - (nurndr_pixel_width << 3) &&
@@ -1741,9 +1844,10 @@ void NuLightProcessSpot(int paused)
         right = MIN(right, nurndr_pixel_width);
         top = MAX(top, 0);
         bottom = MIN(bottom, nurndr_pixel_height);
-        if (spot->mode == NULIGHT_MODE_MODCOL) {
-            left = top = 0;
+        if (NuLightSpots[i].mode == NULIGHT_MODE_MODCOL) {
+            left = 0;
             right = nurndr_pixel_width;
+            top = 0;
             bottom = nurndr_pixel_height;
         }
         if (left >= right || top >= bottom)
@@ -1753,11 +1857,12 @@ void NuLightProcessSpot(int paused)
         points[2].x = v[7].x;
         points[2].y = v[7].y;
         points[2].z = v[7].z;
-        points[3].z = v[7].z - spot->size * SPOT_EXTENT;
-        depth = 0.0f;
-        if (points[3].z < 1.0f) {
+        if (v[7].z - NuLightSpots[i].size * SPOT_EXTENT < 1.0f) {
             points[3].z = 1.0f;
             depth = GS_Z_MAX;
+        } else {
+            points[3].z = v[7].z - NuLightSpots[i].size * SPOT_EXTENT;
+            depth = 0.0f;
         }
         v[1].x = v[7].x;
         v[1].y = v[7].y;
@@ -1767,8 +1872,13 @@ void NuLightProcessSpot(int paused)
         NuVec4ScaleXYZVU0(v, &v[1], 1.0f / v[1].w);
         if (depth == 0.0f)
             depth = v->z;
-        nearZ = v->w <= 0.0f || v->z < 0.0f ? GS_Z_MAX : (int)v->z;
-        farZ = (int)v[2].z;
+        if (v->w <= 0.0f || v->z < 0.0f) {
+            nearZ = GS_Z_MAX;
+            farZ = (int)v[2].z;
+        } else {
+            nearZ = (int)v->z;
+            farZ = (int)v[2].z;
+        }
         range = nearZ - farZ;
         if (range < 256.0f)
             shift = 0;
@@ -1780,40 +1890,42 @@ void NuLightProcessSpot(int paused)
             shift++;
         base = (farZ >> (shift + 8)) << (shift + 8);
         alpha = colour >> 24;
-        if (spot->edgeAlpha) {
+        if (NuLightSpots[i].edgeAlpha) {
+            unsigned int factor = 128 - NuLightSpots[i].edgeAlpha;
             unsigned int blue, green, red;
 
-            factor = 128 - spot->edgeAlpha;
             blue = (((colour & 0xff0000) * factor) >> 7) & 0xff0000;
             green = (((colour & 0xff00) * factor) >> 7) & 0xff00;
             red = ((colour & 255) * factor) >> 7;
             rgb = (blue | green) + red;
             alpha = (alpha * factor) >> 7;
-            edge = spot->edgeAlpha << 24;
+            edge = NuLightSpots[i].edgeAlpha << 24;
         } else {
             rgb = colour & 0xffffff;
             edge = 0;
         }
-        denom = a - (base + (255 << shift));
+        numerator = -b;
         step = 1 << shift;
-        extent = 2.0f * (spot->size * SPOT_EXTENT);
-        for (j = FOG_PALETTE - 1; j >= 0; j--, denom += step) {
-            sample = -b / denom;
-            if (sample > points[1].z || sample < points[1].z - extent) {
-                pal[FOG_PALETTE - 1 - j] = edge;
+        denom = a - (base + (255 << shift));
+        extent = 2.0f * (NuLightSpots[i].size * SPOT_EXTENT);
+        nearest = points[1].z - extent;
+        share = extent / 65536.0f;
+        for (j = 0; j < FOG_PALETTE; j++, denom += step) {
+            sample = numerator / denom;
+            if (sample > points[1].z || sample < nearest) {
+                pal[j] = edge;
             } else {
-                weight = (int)((points[1].z - sample) / (extent / 65536.0f));
+                int weight = (int)((points[1].z - sample) / share);
+
                 if (weight > 32768)
                     weight = 65536 - weight;
-                pal[FOG_PALETTE - 1 - j] = rgb + (((alpha * weight) >> 15) << 24) + edge;
+                pal[j] = rgb + (((alpha * weight) >> 15) << 24) + edge;
             }
         }
         NuTexPalChangeStreamTemp(NuLgtLightMat[i + SPOT_COUNT]->tid, pal);
         if (NuRndrBeginSceneEx(NuLgtHSurf[FX_Z32], DEPTH_BUFFER, 0)) {
-            int x, end, bit, z;
+            int x, end;
             int full = !left && right == nurndr_pixel_width && !top && bottom == nurndr_pixel_height;
-            int y = (top << 4) - 4;
-            int h = (bottom - top) << 4;
 
             START_EFFECTS();
             NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_Z24]);
@@ -1822,8 +1934,9 @@ void NuLightProcessSpot(int paused)
             GIF_END(DRAW_PTR);
             for (x = x0; x < x1; x = end) {
                 end = SpotTileEnd(x, x1);
-                DrawTexturedRect(((FOG_X + x) << 4) - 4, y, (end - x) << 4, h,
-                               x / FX_TEXTURE_WIDTH, top / 256.0f, end / FX_TEXTURE_WIDTH, bottom / 256.0f, GS_WHITE, FX_TEXTURE_Z);
+                DrawTexturedRect(((FOG_X + x) << 4) - 4, (top << 4) - 4, (end - x) << 4, (bottom - top) << 4,
+                                 x / FX_TEXTURE_WIDTH, top / 256.0f, end / FX_TEXTURE_WIDTH, bottom / 256.0f,
+                                 GS_WHITE, FX_TEXTURE_Z);
             }
             NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_DEPTH_TARGET]);
             if (!full) {
@@ -1831,31 +1944,32 @@ void NuLightProcessSpot(int paused)
                 NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 1, 0xffffff, 1);
                 for (x = x0; x < x1; x = end) {
                     end = SpotTileEnd(x, x1);
-                    DrawTexturedRect(((FOG_X + x) << 4) - 4, y, (end - x) << 4, h,
-                                   0.0f, 0.0f, 0.0f, 0.0f, 0, FX_TEXTURE_Z);
+                    DrawTexturedRect(((FOG_X + x) << 4) - 4, (top << 4) - 4, (end - x) << 4, (bottom - top) << 4,
+                                     0.0f, 0.0f, 0.0f, 0.0f, 0, FX_TEXTURE_Z);
                 }
             }
-            for (bit = 0; bit < FOG_DEPTH_BITS; bit++) {
+            for (k = 0; k < FOG_DEPTH_BITS; k++) {
                 NuRndrStreamAddMtl(rndrstream_3d, NuLightAddMat);
-                NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 1, ~(0x80000000U >> bit), 1);
+                NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 1, ~(0x80000000U >> k), 1);
                 DIRECT_BEGIN(DRAW_PTR, 0);
                 SpriteColour(0xff000000);
                 for (x = x0; x < x1; x = end) {
                     end = SpotTileEnd(x, x1);
-                    z = base + (FOG_Z_LIMIT >> (bit + 16 - shift));
-                    DrawPlainRect(((FOG_X + x) << 4) - 4, y, (end - x) << 4, h, z);
+                    bit = k + 16;
+                    z = base + (FOG_Z_LIMIT >> (bit - shift));
+                    DrawPlainRect(((FOG_X + x) << 4) - 4, (top << 4) - 4, (end - x) << 4, (bottom - top) << 4, z);
                 }
                 DIRECT_END(DRAW_PTR);
-                if (bit < FOG_DEPTH_BITS - 1) {
+                if (k < FOG_DEPTH_BITS - 1) {
                     if (!full)
                         NuRndrSetRTarget(rndrstream_3d, NuLgtHSurf[FX_Z24]);
                     NuRndrStreamAddMtl(rndrstream_3d, NuLgtGreyMat);
-                    NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 0, ~((128 << shift) >> bit), 1);
+                    NuLigthSetModeMask(NuLgtHSurf[FX_DEPTH_TARGET], 0, ~((128 << shift) >> k), 1);
                     DIRECT_BEGIN(DRAW_PTR, VIF_FLUSHE);
                     SpriteColour(0);
                     for (x = x0; x < x1; x = end) {
                         end = SpotTileEnd(x, x1);
-                        DrawPlainRect(((FOG_X + x) << 4) - 4, y, (end - x) << 4, h, -1);
+                        DrawPlainRect(((FOG_X + x) << 4) - 4, (top << 4) - 4, (end - x) << 4, (bottom - top) << 4, -1);
                     }
                     DIRECT_END(DRAW_PTR);
                     if (!full)
@@ -1865,9 +1979,90 @@ void NuLightProcessSpot(int paused)
             END_EFFECTS();
         }
         if (NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
+            int edgeAlpha, centreAlpha;
+            float scale;
+            VARIPTR rim;
+
             START_EFFECTS();
             NuRndrStreamAddMtl(rndrstream_3d, NuLgtLightMat[i + SPOT_COUNT]);
-            SpotFan(spot, v, &points[2], pcs, depth);
+            AD_BEGIN(DRAW_PTR, VIF_FLUSH);
+            switch (NuLightSpots[i].mode) {
+            case NULIGHT_MODE_MODSUB:
+            default:
+                *DRAW_PTR.u64++ = SPOT_ALPHA_DEFAULT;
+                edgeAlpha = 0;
+                centreAlpha = 255;
+                break;
+            case NULIGHT_MODE_MODCOL:
+                *DRAW_PTR.u64++ = SPOT_ALPHA_MODULATE;
+                if (NuLightSpots[i].edgeAlpha) {
+                    centreAlpha = 255 - NuLightSpots[i].edgeAlpha;
+                    edgeAlpha = NuLightSpots[i].edgeAlpha;
+                    if (centreAlpha < 128)
+                        centreAlpha = 128;
+                } else {
+                    edgeAlpha = 0;
+                    centreAlpha = 255;
+                }
+                depth = SPOT_MODULATE_Z;
+                break;
+            case NULIGHT_MODE_ADD:
+                *DRAW_PTR.u64++ = GS_ALPHA_ADD;
+                edgeAlpha = 0;
+                centreAlpha = 255;
+                break;
+            }
+            *DRAW_PTR.u64++ = GS_ALPHA_1;
+            GIF_END(DRAW_PTR);
+            DIRECT_BEGIN(DRAW_PTR, VIF_FLUSHE);
+            DRAW_PTR.voidptr = gsBeginGifPacket(DRAW_PTR.voidptr, 0, 1, 1, GS_FAN, 0, 3, 1, 2, 5);
+            v[1].x = points[2].x;
+            v[1].y = points[2].y;
+            v[1].z = points[2].z;
+            v[1].w = 1.0f;
+            NuVec4MtxTransformVU0(&v[1], &v[1], pcs);
+            scale = 1.0f / v[1].w;
+            v[2].w = v[1].w;
+            v[2].z = v[1].z;
+            SpotColour(centreAlpha);
+            v[2].x = v[1].x;
+            v[2].y = v[1].y;
+            SpotProject(v, scale, depth);
+            rim = DRAW_PTR;
+            for (j = 0; j <= SPOT_SECTORS; j++) {
+                int angle = j * (NU_TURN / SPOT_SECTORS);
+
+                SpotColour(edgeAlpha);
+                v[2].x = v[1].x + COS16(angle) * SPOT_X_SCALE * NuLightSpots[i].size * NuLightSpots[i].scale;
+                v[2].y = v[1].y + SIN16(angle) * SPOT_Y_SCALE * NuLightSpots[i].size;
+                SpotProject(v, scale, depth);
+            }
+            GIF_END(DRAW_PTR);
+            if (NuLightSpots[i].mode == NULIGHT_MODE_MODCOL) {
+                DIRECT_BEGIN(DRAW_PTR, VIF_FLUSHE);
+                DRAW_PTR.voidptr = gsBeginGifPacket(DRAW_PTR.voidptr, 0, 1, 1, GIF_STRIP, 0, 3, 1, 2, 5);
+                for (j = 0; j <= SPOT_SECTORS; j++) {
+                    /* Copy RGBAQ, ST and XYZ2 from the fan into the outer strip. */
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.f32++ = *rim.f32++;
+                    *DRAW_PTR.f32++ = *rim.f32++;
+                    *DRAW_PTR.f32++ = *rim.f32++;
+                    *DRAW_PTR.f32++ = *rim.f32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    *DRAW_PTR.u32++ = *rim.u32++;
+                    SpotColour(edgeAlpha);
+                    v->x = rim.u32[-4];
+                    v->y = rim.u32[-3];
+                    SpotBorder(v, j);
+                    SpotPoint(v, depth, 1);
+                }
+                GIF_END(DRAW_PTR);
+            }
             END_EFFECTS();
         }
     }
@@ -1903,184 +2098,21 @@ void NuLgtArcLaser(int type, NUVEC *start, NUVEC *end, NUVEC *offset,
     }
 }
 
-/* Clip the beam to its intersection with the near plane. */
-static inline void BeamClip(NUVEC4 *p, NUVEC *a, NUVEC *b, float wa, float wb)
-{
-    p->x = b->x + (a->x - b->x) * (wb - LASER_NEAR) / (wb - wa);
-    p->y = b->y + (a->y - b->y) * (wb - LASER_NEAR) / (wb - wa);
-    p->z = b->z + (a->z - b->z) * (wb - LASER_NEAR) / (wb - wa);
-    p->w = 1.0f;
-}
-
-/* Copy a world position into a homogeneous point. */
-static inline void BeamPoint(NUVEC4 *p, NUVEC *position)
-{
-    p->x = position->x;
-    p->y = position->y;
-    p->z = position->z;
-    p->w = 1.0f;
-}
-
-/* Test a segment against a guard band around the GS origin. */
-static inline int BeamOutside(NUVEC4 *a, NUVEC4 *b, float x, float y)
-{
-    return (a->x < GS_CENTRE - x && b->x < GS_CENTRE - x) ||
-           (a->x > GS_CENTRE + x && b->x > GS_CENTRE + x) ||
-           (a->y < GS_CENTRE - y && b->y < GS_CENTRE - y) ||
-           (a->y > GS_CENTRE + y && b->y > GS_CENTRE + y);
-}
-
-/* Transform a world point and return its perspective scale. */
-static inline float BeamProject(NUVEC4 *dst, NUVEC4 *src, NUMTX *view)
-{
-    float scale;
-    NuVec4MtxTransformVU0(dst, src, view);
-    scale = 1.0f / dst->w;
-    NuVec4ScaleXYZVU0(dst, dst, scale);
-    return scale;
-}
-
-/* Unpack an unattenuated beam colour into four GS components. */
-static inline void BeamColour(unsigned int colour, int *rgba)
-{
-    rgba[0] = colour & 255;
-    rgba[1] = (colour >> 8) & 255;
-    rgba[2] = (colour >> 16) & 255;
-    rgba[3] = colour >> 24;
-}
-
-/* Clip and project a beam, leaving its start and displacement in the workspace. */
-static inline float BeamSetup(NUVEC4 *v, NUMTX *view, NUVEC *start, NUVEC *end,
-                              float width, NUVEC *side, float *distance, LightLaser *laser, int *rgba)
-{
-    float dx, dy, dz, remaining;
-
-    BeamPoint(&v[4], start);
-    NuVec4MtxTransformVU0(&v[4], &v[4], view);
-    BeamPoint(&v[5], end);
-    NuVec4MtxTransformVU0(&v[5], &v[5], view);
-    if (!(v[4].w >= LASER_NEAR || v[5].w >= LASER_NEAR))
-        return 0.0f;
-
-    if (v[4].w < LASER_NEAR) {
-        /* Fade the clipped start in proportion to the visible length. */
-        if (laser) {
-            if (laser->fade) {
-                rgba[0] = (int)((laser->colour & 255U) * (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
-                rgba[1] = (int)(((laser->colour >> 8) & 255U) * (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
-                rgba[2] = (int)(((laser->colour >> 16) & 255U) * (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
-                rgba[3] = (int)(((unsigned int)laser->colour >> 24) * (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
-            } else {
-                BeamColour(laser->colour, rgba);
-            }
-        }
-        BeamClip(&v[6], start, end, v[4].w, v[5].w);
-    } else {
-        if (laser)
-            BeamColour(laser->colour, rgba);
-        BeamPoint(&v[6], start);
-    }
-    dx = v[6].x - end->x;
-    dy = v[6].y - end->y;
-    dz = v[6].z - end->z;
-
-    /* Both beams measure to the unclipped end. Only straight beams use the
-     * result to taper the strip. */
-    remaining = NuFsqrt(dx * dx + dy * dy + dz * dz);
-    if (distance)
-        *distance = remaining;
-    if (v[5].w < LASER_NEAR)
-        BeamClip(&v[7], end, start, v[5].w, v[4].w);
-    else
-        BeamPoint(&v[7], end);
-    BeamProject(&v[4], &v[6], view);
-    BeamProject(&v[5], &v[7], view);
-    if (BeamOutside(&v[4], &v[5], laser ? LASER_CLIP_X : ARC_CLIP_X,
-                    laser ? LASER_CLIP_Y : ARC_CLIP_Y))
-        return 0.0f;
-    side->x = (v[5].y - v[4].y) * LASER_ASPECT;
-    side->y = v[4].x - v[5].x;
-    side->z = 0.0f;
-    NuVecNorm(side, side);
-    side->x *= width * LASER_X_SCALE;
-    side->y *= width * LASER_Y_SCALE;
-    v[7].x -= v[6].x;
-    v[7].y -= v[6].y;
-    v[7].z -= v[6].z;
-    v[7].w -= v[6].w;
-    return NuFsqrt(v[7].x * v[7].x + v[7].y * v[7].y + v[7].z * v[7].z);
-}
-
-/* Form the two sides of a projected ribbon at one sample. */
-static inline void BeamPair(NUVEC4 *v, NUVEC4 *p, NUVEC *side, float scale)
-{
-    float x = side->x * scale;
-    float y = side->y * scale;
-
-    v[0].x = p->x - x;
-    v[0].y = p->y - y;
-    v[0].z = p->z;
-    v[2].x = p->x + x;
-    v[2].y = p->y + y;
-    v[2].z = p->z;
-}
-
-/* Displace the next pair together so the jitter preserves the beam width. */
-static inline void BeamNextPair(NUVEC4 *v, NUVEC4 *p, NUVEC *side, float scale, float jitterX, float jitterY)
-{
-    BeamPair(v, p, side, scale);
-    v[0].x += jitterX;
-    v[0].y += jitterY;
-    v[2].x += jitterX;
-    v[2].y += jitterY;
-}
-
-/* Write a packed, textured four-vertex triangle strip. */
-static inline void BeamStrip(NUVEC4 *v, float *u, float *texV, int rgba[4][4], const unsigned char *colour)
-{
-    int j;
-
-    if (BeamOutside(&v[0], &v[1], STRIP_CLIP_X, LASER_CLIP_Y))
-        return;
-    DRAW_PTR.u32 = vpDmaTag_CntEx(DRAW_PTR.voidptr, VIF_FLUSHE, VIF_DIRECT | 13);
-    *DRAW_PTR.u64++ = LASER_TAG | 4;
-    *DRAW_PTR.u64++ = LASER_REGS;
-    for (j = 0; j < 4; j++) {
-        *DRAW_PTR.f32++ = u[j];
-        *DRAW_PTR.f32++ = texV[j];
-        *DRAW_PTR.f32++ = 1.0f;
-        *DRAW_PTR.u32++ = 0;
-        if (colour) {
-            *DRAW_PTR.u32++ = colour[0];
-            *DRAW_PTR.u32++ = colour[1];
-            *DRAW_PTR.u32++ = colour[2];
-            *DRAW_PTR.u32++ = colour[3];
-        } else {
-            int end = 1 - (j & 1);
-            *DRAW_PTR.u32++ = rgba[0][end];
-            *DRAW_PTR.u32++ = rgba[1][end];
-            *DRAW_PTR.u32++ = rgba[2][end];
-            *DRAW_PTR.u32++ = rgba[3][end];
-        }
-        NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
-        DRAW_PTR.ivec3++;
-        *DRAW_PTR.u32++ = 0;
-    }
-    DRAW_PTR.voidptr = vpDmaTag_Close(DRAW_PTR.voidptr);
-}
-
 /* Draw the queued arcs with a sine displacement and seeded lateral noise. */
 void NuLgtArcLaserDraw(int paused)
 {
-    int i, savedSeed = NuLgtSeed;
-    float u[4], texV[4], t, next, step, length, scale, bend, jitter, jitterX, jitterY;
+    NUVEC side, delta;
+    float u[4], texV[4];
     NUVEC4 *v;
-    NUVEC side;
     NUMTX *view;
-    ArcLaser *arc;
+    int i, j, ang, savedSeed = NuLgtSeed;
+    float dx, dy, dz, scale, step, t, jx, jy;
+    unsigned char *col;
 
-    texV[0] = texV[1] = NuLgtArcV0;
-    texV[2] = texV[3] = NuLgtArcV1;
+    texV[0] = NuLgtArcV0;
+    texV[1] = NuLgtArcV0;
+    texV[2] = NuLgtArcV1;
+    texV[3] = NuLgtArcV1;
     if (paused)
         NuLgtArcLaserCnt = NuLgtArcLaserOldCnt;
     if (!NuLgtArcMtl || !NuLgtArcLaserCnt) {
@@ -2092,62 +2124,169 @@ void NuLgtArcLaserDraw(int paused)
     START_EFFECTS();
     NuRndrStreamAddMtl(rndrstream_3d, NuLgtArcMtl);
     for (i = 0; i < NuLgtArcLaserCnt; i++) {
-        arc = &NuLgtArcLaserData[i];
-        length = BeamSetup(v, view, &arc->start, &arc->end, arc->width, &side, NULL, NULL, NULL);
-        if (!(length > 0.0f))
-            continue;
-        v[10].x = arc->offset.x;
-        v[10].y = arc->offset.y;
-        v[10].z = arc->offset.z;
-        bend = v[10].x * v[10].x + v[10].y * v[10].y + v[10].z * v[10].z;
-        if (bend > 0.0f)
-            bend = arc->bend / NuFsqrt(bend);
-        v[10].x *= bend;
-        v[10].y *= bend;
-        v[10].z *= bend;
-        NuLgtSeed = arc->seed;
-        step = arc->spacing / length;
-        if (step > 1.0f)
-            step = 1.0f;
-        u[0] = u[2] = NuLgtArcU0;
-        u[1] = u[3] = NuLgtArcU1;
-        v[4].x = v[6].x;
-        v[4].y = v[6].y;
-        v[4].z = v[6].z;
+        v[4].x = NuLgtArcLaserData[i].start.x;
+        v[4].y = NuLgtArcLaserData[i].start.y;
+        v[4].z = NuLgtArcLaserData[i].start.z;
         v[4].w = 1.0f;
-        scale = BeamProject(&v[4], &v[4], view);
-        BeamPair(&v[1], &v[4], &side, scale);
-        for (t = 0.0f; t < 1.0f; t = next) {
-            next = t + step;
-            if (next >= 1.0f) {
-                u[0] = u[2] = NuLgtArcU1 + (NuLgtArcU0 - NuLgtArcU1) * (1.0f - t) / step;
-                v[5].x = v[6].x + v[7].x;
-                v[5].y = v[6].y + v[7].y;
-                v[5].z = v[6].z + v[7].z;
+        NuVec4MtxTransformVU0(&v[4], &v[4], view);
+        v[5].x = NuLgtArcLaserData[i].end.x;
+        v[5].y = NuLgtArcLaserData[i].end.y;
+        v[5].z = NuLgtArcLaserData[i].end.z;
+        v[5].w = 1.0f;
+        NuVec4MtxTransformVU0(&v[5], &v[5], view);
+        if (v[4].w >= LASER_NEAR || v[5].w >= LASER_NEAR) {
+            if (v[4].w < LASER_NEAR) {
+                v[6].x = NuLgtArcLaserData[i].end.x +
+                         (NuLgtArcLaserData[i].start.x - NuLgtArcLaserData[i].end.x) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].y = NuLgtArcLaserData[i].end.y +
+                         (NuLgtArcLaserData[i].start.y - NuLgtArcLaserData[i].end.y) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].z = NuLgtArcLaserData[i].end.z +
+                         (NuLgtArcLaserData[i].start.z - NuLgtArcLaserData[i].end.z) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].w = 1.0f;
             } else {
-                bend = SIN16(next * NU_HALF_TURN);
-                v[5].x = v[6].x + v[7].x * next + v[10].x * bend;
-                v[5].y = v[6].y + v[7].y * next + v[10].y * bend;
-                v[5].z = v[6].z + v[7].z * next + v[10].z * bend;
+                v[6].x = NuLgtArcLaserData[i].start.x;
+                v[6].y = NuLgtArcLaserData[i].start.y;
+                v[6].z = NuLgtArcLaserData[i].start.z;
+                v[6].w = 1.0f;
             }
-            v[5].w = 1.0f;
-            scale = BeamProject(&v[5], &v[5], view);
-            if (t < 1.0f - step * 1.5f && NuLgtSeed) {
-                jitter = (LIGHT_RANDOM() & 255) - 128;
-                jitterX = side.x * jitter * arc->jitter * scale;
-                jitterY = side.y * jitter * arc->jitter * scale;
+            /* The arc path also computes the remaining length but discards the result. */
+            dx = v[6].x - NuLgtArcLaserData[i].end.x;
+            dy = v[6].y - NuLgtArcLaserData[i].end.y;
+            dz = v[6].z - NuLgtArcLaserData[i].end.z;
+            NuFsqrt(dx * dx + dy * dy + dz * dz);
+            if (v[5].w < LASER_NEAR) {
+                v[7].x = NuLgtArcLaserData[i].start.x +
+                         (NuLgtArcLaserData[i].end.x - NuLgtArcLaserData[i].start.x) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].y = NuLgtArcLaserData[i].start.y +
+                         (NuLgtArcLaserData[i].end.y - NuLgtArcLaserData[i].start.y) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].z = NuLgtArcLaserData[i].start.z +
+                         (NuLgtArcLaserData[i].end.z - NuLgtArcLaserData[i].start.z) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].w = 1.0f;
             } else {
-                jitterX = jitterY = 0.0f;
+                v[7].x = NuLgtArcLaserData[i].end.x;
+                v[7].y = NuLgtArcLaserData[i].end.y;
+                v[7].z = NuLgtArcLaserData[i].end.z;
+                v[7].w = 1.0f;
             }
-            BeamNextPair(v, &v[5], &side, scale, jitterX, jitterY);
-            /* The EE stores the packed colour in R, G, B, A byte order. */
-            BeamStrip(v, u, texV, NULL, (const unsigned char *)&arc->colour);
-            v[1].x = v[0].x;
-            v[1].y = v[0].y;
-            v[1].z = v[0].z;
-            v[3].x = v[2].x;
-            v[3].y = v[2].y;
-            v[3].z = v[2].z;
+            NuVec4MtxTransformVU0(&v[4], &v[6], view);
+            NuVec4ScaleXYZVU0(&v[4], &v[4], 1.0f / v[4].w);
+            NuVec4MtxTransformVU0(&v[5], &v[7], view);
+            NuVec4ScaleXYZVU0(&v[5], &v[5], 1.0f / v[5].w);
+            if ((v[4].x < GS_CENTRE - ARC_CLIP_X && v[5].x < GS_CENTRE - ARC_CLIP_X) ||
+                (v[4].x > GS_CENTRE + ARC_CLIP_X && v[5].x > GS_CENTRE + ARC_CLIP_X) ||
+                (v[4].y < GS_CENTRE - ARC_CLIP_Y && v[5].y < GS_CENTRE - ARC_CLIP_Y) ||
+                (v[4].y > GS_CENTRE + ARC_CLIP_Y && v[5].y > GS_CENTRE + ARC_CLIP_Y))
+                continue;
+            side.x = (v[5].y - v[4].y) * LASER_ASPECT;
+            side.y = v[4].x - v[5].x;
+            side.z = 0.0f;
+            NuVecNorm(&side, &side);
+            side.x *= NuLgtArcLaserData[i].width * LASER_X_SCALE;
+            side.y *= NuLgtArcLaserData[i].width * LASER_Y_SCALE;
+            v[7].x -= v[6].x;
+            v[7].y -= v[6].y;
+            v[7].z -= v[6].z;
+            v[7].w -= v[6].w;
+            step = NuFsqrt(v[7].x * v[7].x + v[7].y * v[7].y + v[7].z * v[7].z);
+            if (step > 0.0f) {
+                v[10].x = NuLgtArcLaserData[i].offset.x;
+                v[10].y = NuLgtArcLaserData[i].offset.y;
+                v[10].z = NuLgtArcLaserData[i].offset.z;
+                scale = v[10].x * v[10].x + v[10].y * v[10].y + v[10].z * v[10].z;
+                if (scale > 0.0f)
+                    scale = NuLgtArcLaserData[i].bend / NuFsqrt(scale);
+                v[10].x *= scale;
+                v[10].y *= scale;
+                v[10].z *= scale;
+                NuLgtSeed = NuLgtArcLaserData[i].seed;
+                step = NuLgtArcLaserData[i].spacing / step;
+                if (step > 1.0f)
+                    step = 1.0f;
+                u[0] = u[2] = NuLgtArcU0;
+                u[1] = u[3] = NuLgtArcU1;
+                v[4].x = v[6].x;
+                v[4].y = v[6].y;
+                v[4].z = v[6].z;
+                v[4].w = 1.0f;
+                NuVec4MtxTransformVU0(&v[4], &v[4], view);
+                scale = 1.0f / v[4].w;
+                NuVec4ScaleXYZVU0(&v[4], &v[4], scale);
+                delta.x = side.x * scale;
+                delta.y = side.y * scale;
+                v[1].x = v[4].x - delta.x;
+                v[1].y = v[4].y - delta.y;
+                v[3].x = v[4].x + delta.x;
+                v[3].y = v[4].y + delta.y;
+                v[1].z = v[4].z;
+                v[3].z = v[4].z;
+                for (t = 0.0f; t < 1.0f; t += step) {
+                    if (t + step >= 1.0f) {
+                        v[5].x = v[6].x + v[7].x;
+                        v[5].y = v[6].y + v[7].y;
+                        v[5].z = v[6].z + v[7].z;
+                        u[0] = u[2] = NuLgtArcU1 + (NuLgtArcU0 - NuLgtArcU1) * (1.0f - t) / step;
+                    } else {
+                        ang = (int)((t + step) * NU_HALF_TURN);
+                        v[5].x = v[6].x + v[7].x * (t + step) + v[10].x * SIN16(ang);
+                        v[5].y = v[6].y + v[7].y * (t + step) + v[10].y * SIN16(ang);
+                        v[5].z = v[6].z + v[7].z * (t + step) + v[10].z * SIN16(ang);
+                    }
+                    v[5].w = 1.0f;
+                    NuVec4MtxTransformVU0(&v[5], &v[5], view);
+                    scale = 1.0f / v[5].w;
+                    NuVec4ScaleXYZVU0(&v[5], &v[5], scale);
+                    if (t < 1.0f - step * 1.5f && NuLgtSeed) {
+                        jy = (LIGHT_RANDOM() & 255) - 128;
+                        jx = side.x * jy * NuLgtArcLaserData[i].jitter * scale;
+                        jy = side.y * jy * NuLgtArcLaserData[i].jitter * scale;
+                    } else {
+                        jx = jy = 0.0f;
+                    }
+                    delta.x = side.x * scale;
+                    delta.y = side.y * scale;
+                    v[0].x = v[5].x - delta.x + jx;
+                    v[0].y = v[5].y - delta.y + jy;
+                    v[2].x = v[5].x + delta.x + jx;
+                    v[2].y = v[5].y + delta.y + jy;
+                    v[0].z = v[5].z;
+                    v[2].z = v[5].z;
+                    if (!((v[0].x < GS_CENTRE - STRIP_CLIP_X && v[1].x < GS_CENTRE - STRIP_CLIP_X) ||
+                          (v[0].x > GS_CENTRE + STRIP_CLIP_X && v[1].x > GS_CENTRE + STRIP_CLIP_X) ||
+                          (v[0].y < GS_CENTRE - LASER_CLIP_Y && v[1].y < GS_CENTRE - LASER_CLIP_Y) ||
+                          (v[0].y > GS_CENTRE + LASER_CLIP_Y && v[1].y > GS_CENTRE + LASER_CLIP_Y))) {
+                        DRAW_PTR.u32 = vpDmaTag_CntEx(DRAW_PTR.voidptr, VIF_FLUSHE, VIF_DIRECT | 13);
+                        *DRAW_PTR.u64++ = LASER_TAG | 4;
+                        *DRAW_PTR.u64++ = LASER_REGS;
+                        for (j = 0; j < 4; j++) {
+                            col = (unsigned char *)&NuLgtArcLaserData[i].colour;
+                            *DRAW_PTR.f32++ = u[j];
+                            *DRAW_PTR.f32++ = texV[j];
+                            *DRAW_PTR.f32++ = 1.0f;
+                            *DRAW_PTR.u32++ = 0;
+                            *DRAW_PTR.u32++ = col[0];
+                            *DRAW_PTR.u32++ = col[1];
+                            *DRAW_PTR.u32++ = col[2];
+                            *DRAW_PTR.u32++ = col[3];
+                            NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
+                            DRAW_PTR.ivec3++;
+                            *DRAW_PTR.u32++ = 0;
+                        }
+                        DRAW_PTR.voidptr = vpDmaTag_Close(DRAW_PTR.voidptr);
+                    }
+                    v[1].x = v[0].x;
+                    v[1].y = v[0].y;
+                    v[3].x = v[2].x;
+                    v[3].y = v[2].y;
+                    v[1].z = v[0].z;
+                    v[3].z = v[2].z;
+                }
+            }
         }
     }
     rndrstream_free = vpDmaTag_Next(DRAW_PTR.voidptr, NULL);
@@ -2215,27 +2354,17 @@ void NuLgtLaserFade(int type, NUVEC *start, NUVEC *delta, float width, float spa
     }
 }
 
-/* Interpolate the width of the last part of a beam. */
-static inline float BeamWidth(LightLaser *laser, float scale, float remaining)
-{
-    if (remaining < laser->taper) {
-        if (remaining < 0.0f)
-            scale *= laser->widthRatio;
-        else
-            scale += (scale * laser->widthRatio - scale) * (laser->taper - remaining) / laser->taper;
-    }
-    return scale;
-}
-
 /* Draw clipped straight beams with optional fade and taper. */
 void NuLgtLaserDraw(int paused)
 {
-    int i, savedSeed, colour[4], rgba[4][4];
-    float u[4], texV[4], length, distance, scale, step, t, next, jitter, jitterX, jitterY;
+    NUVEC side, delta;
+    float u[4], texV[4];
+    int rgba[4][4];
     NUVEC4 *v;
-    NUVEC side;
     NUMTX *view;
-    LightLaser *laser;
+    int r, g, b, a;
+    int i, j, end, savedSeed;
+    float dx, dy, dz, distance, scale, step, t, jx, jy;
 
     if (paused)
         NuLgtLaserCnt = NuLgtLaserOldCnt;
@@ -2245,71 +2374,211 @@ void NuLgtLaserDraw(int paused)
         return;
     }
     savedSeed = NuLgtSeed;
-    texV[0] = texV[1] = NuLgtArcV0;
-    texV[2] = texV[3] = NuLgtArcV1;
+    texV[0] = NuLgtArcV0;
+    texV[1] = NuLgtArcV0;
+    texV[2] = NuLgtArcV1;
+    texV[3] = NuLgtArcV1;
     v = NuScratchAlloc32(8 * sizeof(NUVEC4));
     view = NuCameraGetVPCSMtx();
     START_EFFECTS();
     NuRndrStreamAddMtl(rndrstream_3d, NuLgtArcMtl);
     for (i = 0; i < NuLgtLaserCnt; i++) {
-        laser = &NuLgtLaserData[i];
-        length = BeamSetup(v, view, &laser->start, &laser->end, laser->width, &side, &distance, laser, colour);
-        if (!(length > 0.0f))
-            continue;
-        NuLgtSeed = laser->seed;
-        step = laser->spacing / length;
-        if (step > 1.0f)
-            step = 1.0f;
-        u[0] = u[2] = NuLgtArcU0;
-        u[1] = u[3] = NuLgtArcU1;
-        v[4].x = v[6].x;
-        v[4].y = v[6].y;
-        v[4].z = v[6].z;
+        v[4].x = NuLgtLaserData[i].start.x;
+        v[4].y = NuLgtLaserData[i].start.y;
+        v[4].z = NuLgtLaserData[i].start.z;
         v[4].w = 1.0f;
-        scale = BeamProject(&v[4], &v[4], view);
-        scale = BeamWidth(laser, scale, distance);
-        BeamPair(&v[1], &v[4], &side, scale);
-        rgba[0][0] = rgba[0][1] = colour[0];
-        rgba[1][0] = rgba[1][1] = colour[1];
-        rgba[2][0] = rgba[2][1] = colour[2];
-        rgba[3][0] = rgba[3][1] = colour[3];
-        distance -= laser->spacing;
-        for (t = 0.0f; t < 1.0f; t = next) {
-            next = t + step;
-            if (next >= 1.0f) {
-                if (laser->fade)
-                    rgba[3][1] = 0;
-                u[0] = u[2] = NuLgtArcU1 + (NuLgtArcU0 - NuLgtArcU1) * (1.0f - t) / step;
-                v[5].x = v[6].x + v[7].x;
-                v[5].y = v[6].y + v[7].y;
-                v[5].z = v[6].z + v[7].z;
+        NuVec4MtxTransformVU0(&v[4], &v[4], view);
+        v[5].x = NuLgtLaserData[i].end.x;
+        v[5].y = NuLgtLaserData[i].end.y;
+        v[5].z = NuLgtLaserData[i].end.z;
+        v[5].w = 1.0f;
+        NuVec4MtxTransformVU0(&v[5], &v[5], view);
+        if (v[4].w >= LASER_NEAR || v[5].w >= LASER_NEAR) {
+            if (v[4].w < LASER_NEAR) {
+                if (!NuLgtLaserData[i].fade) {
+                    r = NuLgtLaserData[i].colour & 0xff;
+                    g = (NuLgtLaserData[i].colour >> 8) & 0xff;
+                    b = (NuLgtLaserData[i].colour >> 16) & 0xff;
+                    a = (NuLgtLaserData[i].colour >> 24) & 0xff;
+                } else {
+                    r = (int)((NuLgtLaserData[i].colour & 0xff) *
+                              (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
+                    g = (int)(((NuLgtLaserData[i].colour >> 8) & 0xff) *
+                              (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
+                    b = (int)(((NuLgtLaserData[i].colour >> 16) & 0xff) *
+                              (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
+                    a = (int)(((NuLgtLaserData[i].colour >> 24) & 0xff) *
+                              (v[5].w - LASER_NEAR) / (v[5].w - v[4].w));
+                }
+                v[6].x = NuLgtLaserData[i].end.x +
+                         (NuLgtLaserData[i].start.x - NuLgtLaserData[i].end.x) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].y = NuLgtLaserData[i].end.y +
+                         (NuLgtLaserData[i].start.y - NuLgtLaserData[i].end.y) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].z = NuLgtLaserData[i].end.z +
+                         (NuLgtLaserData[i].start.z - NuLgtLaserData[i].end.z) *
+                         (v[5].w - LASER_NEAR) / (v[5].w - v[4].w);
+                v[6].w = 1.0f;
             } else {
-                if (laser->fade)
-                    rgba[3][1] = (int)(colour[3] * (1.0f - t - step));
-                v[5].x = v[6].x + v[7].x * next;
-                v[5].y = v[6].y + v[7].y * next;
-                v[5].z = v[6].z + v[7].z * next;
+                r = NuLgtLaserData[i].colour & 0xff;
+                g = (NuLgtLaserData[i].colour >> 8) & 0xff;
+                b = (NuLgtLaserData[i].colour >> 16) & 0xff;
+                a = (NuLgtLaserData[i].colour >> 24) & 0xff;
+                v[6].x = NuLgtLaserData[i].start.x;
+                v[6].y = NuLgtLaserData[i].start.y;
+                v[6].z = NuLgtLaserData[i].start.z;
+                v[6].w = 1.0f;
             }
-            v[5].w = 1.0f;
-            scale = BeamProject(&v[5], &v[5], view);
-            scale = BeamWidth(laser, scale, distance);
-            if (t < 1.0f - step * 1.5f && laser->seed) {
-                jitter = (LIGHT_RANDOM() & 255) - 128;
-                jitterX = side.x * jitter * laser->jitter * scale;
-                jitterY = side.y * jitter * laser->jitter * scale;
+            dx = v[6].x - NuLgtLaserData[i].end.x;
+            dy = v[6].y - NuLgtLaserData[i].end.y;
+            dz = v[6].z - NuLgtLaserData[i].end.z;
+            distance = NuFsqrt(dx * dx + dy * dy + dz * dz);
+            if (v[5].w < LASER_NEAR) {
+                v[7].x = NuLgtLaserData[i].start.x +
+                         (NuLgtLaserData[i].end.x - NuLgtLaserData[i].start.x) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].y = NuLgtLaserData[i].start.y +
+                         (NuLgtLaserData[i].end.y - NuLgtLaserData[i].start.y) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].z = NuLgtLaserData[i].start.z +
+                         (NuLgtLaserData[i].end.z - NuLgtLaserData[i].start.z) *
+                         (v[4].w - LASER_NEAR) / (v[4].w - v[5].w);
+                v[7].w = 1.0f;
             } else {
-                jitterX = jitterY = 0.0f;
+                v[7].x = NuLgtLaserData[i].end.x;
+                v[7].y = NuLgtLaserData[i].end.y;
+                v[7].z = NuLgtLaserData[i].end.z;
+                v[7].w = 1.0f;
             }
-            BeamNextPair(v, &v[5], &side, scale, jitterX, jitterY);
-            BeamStrip(v, u, texV, rgba, NULL);
-            v[1].x = v[0].x;
-            v[1].y = v[0].y;
-            v[1].z = v[0].z;
-            v[3].x = v[2].x;
-            v[3].y = v[2].y;
-            v[3].z = v[2].z;
-            rgba[3][0] = rgba[3][1];
-            distance -= laser->spacing;
+            NuVec4MtxTransformVU0(&v[4], &v[6], view);
+            NuVec4ScaleXYZVU0(&v[4], &v[4], 1.0f / v[4].w);
+            NuVec4MtxTransformVU0(&v[5], &v[7], view);
+            NuVec4ScaleXYZVU0(&v[5], &v[5], 1.0f / v[5].w);
+            if ((v[4].x < GS_CENTRE - LASER_CLIP_X && v[5].x < GS_CENTRE - LASER_CLIP_X) ||
+                (v[4].x > GS_CENTRE + LASER_CLIP_X && v[5].x > GS_CENTRE + LASER_CLIP_X) ||
+                (v[4].y < GS_CENTRE - LASER_CLIP_Y && v[5].y < GS_CENTRE - LASER_CLIP_Y) ||
+                (v[4].y > GS_CENTRE + LASER_CLIP_Y && v[5].y > GS_CENTRE + LASER_CLIP_Y))
+                continue;
+            side.x = (v[5].y - v[4].y) * LASER_ASPECT;
+            side.y = v[4].x - v[5].x;
+            side.z = 0.0f;
+            NuVecNorm(&side, &side);
+            side.x *= NuLgtLaserData[i].width * LASER_X_SCALE;
+            side.y *= NuLgtLaserData[i].width * LASER_Y_SCALE;
+            v[7].x -= v[6].x;
+            v[7].y -= v[6].y;
+            v[7].z -= v[6].z;
+            v[7].w -= v[6].w;
+            step = NuFsqrt(v[7].x * v[7].x + v[7].y * v[7].y + v[7].z * v[7].z);
+            if (step > 0.0f) {
+                NuLgtSeed = NuLgtLaserData[i].seed;
+                step = NuLgtLaserData[i].spacing / step;
+                if (step > 1.0f)
+                    step = 1.0f;
+                u[0] = u[2] = NuLgtArcU0;
+                u[1] = u[3] = NuLgtArcU1;
+                v[4].x = v[6].x;
+                v[4].y = v[6].y;
+                v[4].z = v[6].z;
+                v[4].w = 1.0f;
+                NuVec4MtxTransformVU0(&v[4], &v[4], view);
+                scale = 1.0f / v[4].w;
+                NuVec4ScaleXYZVU0(&v[4], &v[4], scale);
+                if (distance < NuLgtLaserData[i].taper) {
+                    if (distance < 0.0f)
+                        scale *= NuLgtLaserData[i].widthRatio;
+                    else
+                        scale += (scale * NuLgtLaserData[i].widthRatio - scale) *
+                                 (NuLgtLaserData[i].taper - distance) / NuLgtLaserData[i].taper;
+                }
+                delta.x = side.x * scale;
+                delta.y = side.y * scale;
+                v[1].x = v[4].x - delta.x;
+                v[1].y = v[4].y - delta.y;
+                v[3].x = v[4].x + delta.x;
+                v[3].y = v[4].y + delta.y;
+                v[1].z = v[4].z;
+                v[3].z = v[4].z;
+                rgba[0][0] = rgba[0][1] = r;
+                rgba[1][0] = rgba[1][1] = g;
+                rgba[2][0] = rgba[2][1] = b;
+                rgba[3][0] = rgba[3][1] = a;
+                distance -= NuLgtLaserData[i].spacing;
+                for (t = 0.0f; t < 1.0f; t += step) {
+                    if (t + step >= 1.0f) {
+                        if (NuLgtLaserData[i].fade)
+                            rgba[3][1] = 0;
+                        v[5].x = v[6].x + v[7].x;
+                        v[5].y = v[6].y + v[7].y;
+                        v[5].z = v[6].z + v[7].z;
+                        u[0] = u[2] = NuLgtArcU1 + (NuLgtArcU0 - NuLgtArcU1) * (1.0f - t) / step;
+                    } else {
+                        if (NuLgtLaserData[i].fade)
+                            rgba[3][1] = (int)((1.0f - t - step) * a);
+                        v[5].x = v[6].x + v[7].x * (t + step);
+                        v[5].y = v[6].y + v[7].y * (t + step);
+                        v[5].z = v[6].z + v[7].z * (t + step);
+                    }
+                    v[5].w = 1.0f;
+                    NuVec4MtxTransformVU0(&v[5], &v[5], view);
+                    scale = 1.0f / v[5].w;
+                    NuVec4ScaleXYZVU0(&v[5], &v[5], scale);
+                    if (distance < NuLgtLaserData[i].taper) {
+                        if (distance < 0.0f)
+                            scale *= NuLgtLaserData[i].widthRatio;
+                        else
+                            scale += (scale * NuLgtLaserData[i].widthRatio - scale) *
+                                     (NuLgtLaserData[i].taper - distance) / NuLgtLaserData[i].taper;
+                    }
+                    if (t < 1.0f - step * 1.5f && NuLgtLaserData[i].seed) {
+                        jy = (LIGHT_RANDOM() & 255) - 128;
+                        jx = side.x * jy * NuLgtLaserData[i].jitter * scale;
+                        jy = side.y * jy * NuLgtLaserData[i].jitter * scale;
+                    } else {
+                        jx = jy = 0.0f;
+                    }
+                    delta.x = side.x * scale;
+                    delta.y = side.y * scale;
+                    v[0].x = v[5].x - delta.x + jx;
+                    v[0].y = v[5].y - delta.y + jy;
+                    v[2].x = v[5].x + delta.x + jx;
+                    v[2].y = v[5].y + delta.y + jy;
+                    v[0].z = v[5].z;
+                    v[2].z = v[5].z;
+                    if (!((v[0].x < GS_CENTRE - STRIP_CLIP_X && v[1].x < GS_CENTRE - STRIP_CLIP_X) ||
+                          (v[0].x > GS_CENTRE + STRIP_CLIP_X && v[1].x > GS_CENTRE + STRIP_CLIP_X) ||
+                          (v[0].y < GS_CENTRE - LASER_CLIP_Y && v[1].y < GS_CENTRE - LASER_CLIP_Y) ||
+                          (v[0].y > GS_CENTRE + LASER_CLIP_Y && v[1].y > GS_CENTRE + LASER_CLIP_Y))) {
+                        DRAW_PTR.u32 = vpDmaTag_CntEx(DRAW_PTR.voidptr, VIF_FLUSHE, VIF_DIRECT | 13);
+                        *DRAW_PTR.u64++ = LASER_TAG | 4;
+                        *DRAW_PTR.u64++ = LASER_REGS;
+                        for (j = 0; j < 4; j++) {
+                            *DRAW_PTR.f32++ = u[j];
+                            *DRAW_PTR.f32++ = texV[j];
+                            *DRAW_PTR.f32++ = 1.0f;
+                            *DRAW_PTR.u32++ = 0;
+                            end = 1 - (j & 1);
+                            *DRAW_PTR.u32++ = rgba[0][end];
+                            *DRAW_PTR.u32++ = rgba[1][end];
+                            *DRAW_PTR.u32++ = rgba[2][end];
+                            *DRAW_PTR.u32++ = rgba[3][end];
+                            NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
+                            DRAW_PTR.ivec3++;
+                            *DRAW_PTR.u32++ = 0;
+                        }
+                        DRAW_PTR.voidptr = vpDmaTag_Close(DRAW_PTR.voidptr);
+                    }
+                    v[1].x = v[0].x;
+                    v[1].y = v[0].y;
+                    v[1].z = v[0].z;
+                    v[3].x = v[2].x;
+                    v[3].y = v[2].y;
+                    v[3].z = v[2].z;
+                    rgba[3][0] = rgba[3][1];
+                    distance -= NuLgtLaserData[i].spacing;
+                }
+            }
         }
     }
     rndrstream_free = vpDmaTag_Next(DRAW_PTR.voidptr, NULL);
@@ -2378,7 +2647,7 @@ void NuLgtLaserSprDraw(int paused)
     NUVEC4 right, up;
     LightGifTag batchTag, baseTag;
     short indices[SPRITE_COUNT];
-    int i, count = 0, first, batch, alpha;
+    int i, j, count = 0, first, batch;
     LaserSprite *spr;
     float fade;
 
@@ -2392,25 +2661,26 @@ void NuLgtLaserSprDraw(int paused)
     up.z = 0.0f;
     up.w = 0.0f;
     NuVec4MtxTransformVU0(&up, &up, &global_camera.mtx);
-    for (i = 0, spr = NuLgtLaserSprData; i < SPRITE_COUNT; spr++, i++) {
-        if (spr->life) {
+    for (i = 0; i < SPRITE_COUNT; i++) {
+        if (NuLgtLaserSprData[i].life) {
             indices[count] = i;
-            if (!paused && --spr->life > 0) {
-                fade = 1.0f - (float)spr->life / spr->duration;
-                alpha = (int)(((unsigned int)spr->initialColour >> 24) * fade);
-                spr->colour = (alpha << 24) + (spr->initialColour & 0xffffff);
+            if (!paused && --NuLgtLaserSprData[i].life > 0) {
+                fade = 1.0f - (float)NuLgtLaserSprData[i].life / NuLgtLaserSprData[i].duration;
+                NuLgtLaserSprData[i].colour =
+                    ((int)(((unsigned int)NuLgtLaserSprData[i].initialColour >> 24) * fade) << 24) +
+                    (NuLgtLaserSprData[i].initialColour & 0xffffff);
             }
             count++;
         }
     }
     if (!count)
         return;
+    count *= 4;
     NuRndrStreamLink(rndrstream_fx);
     NuRndrStreamSetMisc(rndrstream_fx);
     NuRndrStreamAddMtl(rndrstream_fx, NuLgtArcMtl);
     SPRITE_VIEW();
     SPRITE_PACKET(batchTag, baseTag);
-    count *= 4;
     first = 0;
     while (count) {
         batch = count;
@@ -2418,8 +2688,8 @@ void NuLgtLaserSprDraw(int paused)
             batch = MAX_FX_VERTICES;
         batch &= VIF_QUAD_COUNT_MASK;
         SPRITE_BATCH(batchTag, batch);
-        for (i = 0; i < batch; i += 4) {
-            spr = &NuLgtLaserSprData[indices[(first + i) >> 2]];
+        for (j = 0; j < batch; j += 4) {
+            spr = &NuLgtLaserSprData[indices[(first + j) >> 2]];
             *FX_PTR.u32++ = spr->colour;
             *FX_PTR.u32++ = spr->colour;
             *FX_PTR.u32++ = spr->colour;
@@ -2427,8 +2697,8 @@ void NuLgtLaserSprDraw(int paused)
         }
         *FX_PTR.u32++ = VIF_STCYCL_2_3;
         *FX_PTR.u32++ = VIF_VERTICES(batch);
-        for (i = 0; i < batch; i += 4) {
-            spr = &NuLgtLaserSprData[indices[(first + i) >> 2]];
+        for (j = 0; j < batch; j += 4) {
+            spr = &NuLgtLaserSprData[indices[(first + j) >> 2]];
             *FX_PTR.f32++ = spr->pos.x - right.x * TAIL_LEFT_X(spr) - up.x * TAIL_LEFT_Y(spr);
             *FX_PTR.f32++ = spr->pos.y - right.y * TAIL_LEFT_X(spr) - up.y * TAIL_LEFT_Y(spr);
             *FX_PTR.f32++ = spr->pos.z - right.z * TAIL_LEFT_X(spr) - up.z * TAIL_LEFT_Y(spr);
@@ -2480,38 +2750,36 @@ static inline void WriteModeMask(RNDRSTREAM *rs, int tid, int format, int frameM
     rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
 }
 
-/* Clear an expanded capture area or draw both corners at the first corner's depth. */
-static inline void FlareSprite(NUVEC4 *a, NUVEC4 *b, int clear, float u0, float u1, NUCOLOUR32 colour)
-{
-    DIRECT_BEGIN(FX_PTR, 0);
-    *FX_PTR.u64++ = GIF_REGS(6, GIF_SPRITE, 1);
-    *FX_PTR.u64++ = GIF_SPRITE_REGS;
-    *FX_PTR.u64++ = GIF_SPRITE;
-    *FX_PTR.u32++ = colour;
-    *FX_PTR.f32++ = 1.0f;
-    *FX_PTR.f32++ = u0;
-    *FX_PTR.f32++ = 0.0f;
-    *FX_PTR.u16++ = (int)(clear ? a->x - FLARE_CLEAR_MARGIN : a->x);
-    *FX_PTR.u16++ = (int)(clear ? a->y - FLARE_CLEAR_MARGIN : a->y);
-    *FX_PTR.u32++ = clear ? GS_Z_MAX : (int)a->z;
-    *FX_PTR.f32++ = u1;
-    *FX_PTR.f32++ = 31.0f / 256.0f;
-    *FX_PTR.u16++ = (int)(clear ? b->x + FLARE_CLEAR_MARGIN : b->x);
-    *FX_PTR.u16++ = (int)(clear ? b->y + FLARE_CLEAR_MARGIN : b->y);
-    *FX_PTR.u32++ = clear ? GS_Z_MAX : (int)a->z;
-    DIRECT_END(FX_PTR);
+/* Emit one textured two-corner flare sprite into the effects stream. */
+#define FLARE_SPRITE(x0, y0, x1, y1, z, u0, u1, colour) { \
+    DIRECT_BEGIN(FX_PTR, 0); \
+    *FX_PTR.u64++ = GIF_REGS(6, GIF_SPRITE, 1); \
+    *FX_PTR.u64++ = GIF_SPRITE_REGS; \
+    *FX_PTR.u64++ = GIF_SPRITE; \
+    *FX_PTR.u32++ = (colour); \
+    *FX_PTR.f32++ = 1.0f; \
+    *FX_PTR.f32++ = (u0); \
+    *FX_PTR.f32++ = 0.0f; \
+    *FX_PTR.u16++ = (int)(x0); \
+    *FX_PTR.u16++ = (int)(y0); \
+    *FX_PTR.u32++ = (z); \
+    *FX_PTR.f32++ = (u1); \
+    *FX_PTR.f32++ = 31.0f / 256.0f; \
+    *FX_PTR.u16++ = (int)(x1); \
+    *FX_PTR.u16++ = (int)(y1); \
+    *FX_PTR.u32++ = (z); \
+    DIRECT_END(FX_PTR); \
 }
 
 /* Capture the visible flare area and draw a fading stack of camera-facing strips. */
 void NuLgtFlareDraw(int paused)
 {
-    NUVEC4 right, up, a, b;
+    NUVEC4 right, up, corners[4];
     LightGifTag batchTag, baseTag;
     NUMTX *view;
     LightFlare *flare;
-    int i, layer, upload, colour, alpha;
-    int u0, v0, u1, v1;
-    float us, vs, du, dv, width, height;
+    int i, j, count, first, batch, base, layer, upload, colour, alpha;
+    float us, vs, du, dv, u0, v0, u1, v1, width, height;
     u_long xy;
 
     NuTexFlushTemp();
@@ -2542,27 +2810,36 @@ void NuLgtFlareDraw(int paused)
     SPRITE_VIEW();
     for (i = 0; i < NuLgtFlareCnt; i++) {
         flare = &NuLgtFlareData[i];
-        a.x = flare->pos.x - right.x * flare->width - up.x * flare->height;
-        a.y = flare->pos.y - right.y * flare->width - up.y * flare->height;
-        a.z = flare->pos.z - right.z * flare->width - up.z * flare->height;
-        a.w = 1.0f;
-        NuVec4MtxTransformVU0(&a, &a, view);
-        if (!(a.w > LASER_NEAR))
+        corners[0].x = flare->pos.x - right.x * flare->width - up.x * flare->height;
+        corners[0].y = flare->pos.y - right.y * flare->width - up.y * flare->height;
+        corners[0].z = flare->pos.z - right.z * flare->width - up.z * flare->height;
+        corners[0].w = 1.0f;
+        NuVec4MtxTransformVU0(&corners[0], &corners[0], view);
+        if (!(corners[0].w > LASER_NEAR))
             continue;
-        NuVec4ScaleXYZVU0(&a, &a, 1.0f / a.w);
-        b.x = flare->pos.x + right.x * flare->width + up.x * flare->height;
-        b.y = flare->pos.y + right.y * flare->width + up.y * flare->height;
-        b.z = flare->pos.z + right.z * flare->width + up.z * flare->height;
-        b.w = 1.0f;
-        BeamProject(&b, &b, view);
-        if (BeamOutside(&a, &b, (PS2_REZ_W - 16) * 8.0f, (PS2_REZ_H - 16) * 8.0f))
+        NuVec4ScaleXYZVU0(&corners[0], &corners[0], 1.0f / corners[0].w);
+        corners[1].x = flare->pos.x + right.x * flare->width + up.x * flare->height;
+        corners[1].y = flare->pos.y + right.y * flare->width + up.y * flare->height;
+        corners[1].z = flare->pos.z + right.z * flare->width + up.z * flare->height;
+        corners[1].w = 1.0f;
+        NuVec4MtxTransformVU0(&corners[1], &corners[1], view);
+        NuVec4ScaleXYZVU0(&corners[1], &corners[1], 1.0f / corners[1].w);
+        if ((corners[0].x < GS_CENTRE - (PS2_REZ_W - 16) * 8.0f &&
+             corners[1].x < GS_CENTRE - (PS2_REZ_W - 16) * 8.0f) ||
+            (corners[0].x > GS_CENTRE + (PS2_REZ_W - 16) * 8.0f &&
+             corners[1].x > GS_CENTRE + (PS2_REZ_W - 16) * 8.0f) ||
+            (corners[0].y < GS_CENTRE - (PS2_REZ_H - 16) * 8.0f &&
+             corners[1].y < GS_CENTRE - (PS2_REZ_H - 16) * 8.0f) ||
+            (corners[0].y > GS_CENTRE + (PS2_REZ_H - 16) * 8.0f &&
+             corners[1].y > GS_CENTRE + (PS2_REZ_H - 16) * 8.0f))
             continue;
         if (flare->centreColour) {
             NuRndrStreamAddMtl(rndrstream_fx, NuLgtArcMtl);
             AD_BEGIN(FX_PTR, 0);
             AD_WRITE(FX_PTR, GS_ALPHA_1, GS_ALPHA_ADD);
             GIF_END(FX_PTR);
-            FlareSprite(&a, &b, 0, 208.0f / 256.0f, 239.0f / 256.0f, flare->centreColour);
+            FLARE_SPRITE(corners[0].x, corners[0].y, corners[1].x, corners[1].y, (int)corners[0].z,
+                         208.0f / 256.0f, 239.0f / 256.0f, flare->centreColour);
         }
         if (testflare & FLARE_CAPTURE) {
             NuRndrStreamAddMtl(rndrstream_fx, NuLightAddMat);
@@ -2573,19 +2850,22 @@ void NuLgtFlareDraw(int paused)
                  ((u_long)((2048 - (nurndr_pixel_height >> 1)) << 4) << 32);
             AD_WRITE(FX_PTR, GS_XYOFFSET_1, xy);
             GIF_END(FX_PTR);
-            FlareSprite(&a, &b, 1, 146.0f / 256.0f, 175.0f / 256.0f, 0x80000000);
+            FLARE_SPRITE(corners[0].x - FLARE_CLEAR_MARGIN, corners[0].y - FLARE_CLEAR_MARGIN,
+                         corners[1].x + FLARE_CLEAR_MARGIN, corners[1].y + FLARE_CLEAR_MARGIN,
+                         GS_Z_MAX, 146.0f / 256.0f, 175.0f / 256.0f, 0x80000000);
             NuRndrStreamAddMtl(rndrstream_fx, NuLgtArcMtl);
             AD_BEGIN(FX_PTR, 0);
             AD_WRITE(FX_PTR, GS_ALPHA_1, FLARE_ALPHA_CAPTURE);
             GIF_END(FX_PTR);
-            FlareSprite(&a, &b, 0, 146.0f / 256.0f, 175.0f / 256.0f, GS_NEUTRAL);
+            FLARE_SPRITE(corners[0].x, corners[0].y, corners[1].x, corners[1].y, (int)corners[0].z,
+                         146.0f / 256.0f, 175.0f / 256.0f, GS_NEUTRAL);
         }
         if (testflare & FLARE_COMPOSITE) {
             NuRndrSetRTarget(rndrstream_fx, BACK_BUFFER);
-            u0 = (int)((a.x * us + du) * FLARE_TEX_SCALE);
-            v0 = (int)((a.y * vs + dv) * FLARE_TEX_SCALE);
-            u1 = (int)((b.x * us + du) * FLARE_TEX_SCALE);
-            v1 = (int)((b.y * vs + dv) * FLARE_TEX_SCALE);
+            u0 = (corners[0].x * us + du) * FLARE_TEX_SCALE;
+            v0 = (corners[0].y * vs + dv) * FLARE_TEX_SCALE;
+            u1 = (corners[1].x * us + du) * FLARE_TEX_SCALE;
+            v1 = (corners[1].y * vs + dv) * FLARE_TEX_SCALE;
             WriteModeMask(rndrstream_fx, DEPTH_BUFFER, 1, 0xff000000, 1);
             upload = txupload_on;
             txupload_on = 0;
@@ -2593,43 +2873,55 @@ void NuLgtFlareDraw(int paused)
             txupload_on = upload;
             AD_BEGIN(FX_PTR, 0);
             AD_WRITE(FX_PTR, GS_ALPHA_1, GS_ALPHA_ADD);
-            AD_WRITE(FX_PTR, GS_CLAMP_1, 10 | ((u_long)(PS2_REZ_W - 2) << 14) |
+            AD_WRITE(FX_PTR, GS_CLAMP_1, ((u_long)(PS2_REZ_W - 2) << 14) | 10 |
                      ((u_long)(PS2_REZ_H - 2) << 34));
             GIF_END(FX_PTR);
+            count = FLARE_LAYERS * 4;
             SPRITE_PACKET(batchTag, baseTag);
-            SPRITE_BATCH(batchTag, FLARE_LAYERS * 4);
-            for (layer = 0; layer < FLARE_LAYERS; layer++) {
-                alpha = (int)(((unsigned int)flare->colour >> 24) * ((FLARE_STEPS - layer) / (float)FLARE_STEPS));
-                colour = (flare->colour & 0xffffff) + (alpha << 24);
-                *FX_PTR.u32++ = colour;
-                *FX_PTR.u32++ = colour;
-                *FX_PTR.u32++ = colour;
-                *FX_PTR.u32++ = colour;
+            first = 0;
+            while (count) {
+                batch = FLARE_LAYERS * 4;
+                SPRITE_BATCH(batchTag, batch);
+                base = first & FLARE_LAYERS;
+                for (j = 0; j < FLARE_LAYERS; j++) {
+                    width = (FLARE_STEPS - j - base) / (float)FLARE_STEPS;
+                    alpha = (int)(((unsigned int)flare->colour >> 24) * width);
+                    colour = (alpha << 24) + (flare->colour & 0xffffff);
+                    *FX_PTR.u32++ = colour;
+                    *FX_PTR.u32++ = colour;
+                    *FX_PTR.u32++ = colour;
+                    *FX_PTR.u32++ = colour;
+                }
+                *FX_PTR.u32++ = VIF_STCYCL_2_3;
+                *FX_PTR.u32++ = VIF_VERTICES(batch);
+                for (j = 0; j < FLARE_LAYERS; j++) {
+                    layer = j + base;
+                    width = (flare->width * ((float)FLARE_STEPS - layer) + flare->endWidth * layer) /
+                            (float)FLARE_STEPS;
+                    height = (flare->height * ((float)FLARE_STEPS - layer) + flare->endHeight * layer) /
+                             (float)FLARE_STEPS;
+                    *FX_PTR.f32++ = flare->pos.x - right.x * width - up.x * height;
+                    *FX_PTR.f32++ = flare->pos.y - right.y * width - up.y * height;
+                    *FX_PTR.f32++ = flare->pos.z - right.z * width - up.z * height;
+                    SPRITE_UV(GS_ADC, (int)u0, (int)v0);
+                    *FX_PTR.f32++ = flare->pos.x + right.x * width - up.x * height;
+                    *FX_PTR.f32++ = flare->pos.y + right.y * width - up.y * height;
+                    *FX_PTR.f32++ = flare->pos.z + right.z * width - up.z * height;
+                    SPRITE_UV(GS_ADC, (int)u1, (int)v0);
+                    *FX_PTR.f32++ = flare->pos.x - right.x * width + up.x * height;
+                    *FX_PTR.f32++ = flare->pos.y - right.y * width + up.y * height;
+                    *FX_PTR.f32++ = flare->pos.z - right.z * width + up.z * height;
+                    SPRITE_UV(0, (int)u0, (int)v1);
+                    *FX_PTR.f32++ = flare->pos.x + right.x * width + up.x * height;
+                    *FX_PTR.f32++ = flare->pos.y + right.y * width + up.y * height;
+                    *FX_PTR.f32++ = flare->pos.z + right.z * width + up.z * height;
+                    SPRITE_UV(0, (int)u1, (int)v1);
+                }
+                *FX_PTR.u32++ = VIF_STCYCL_1_1;
+                *FX_PTR.u32++ = VIF_SPRITE_KICK;
+                first += batch;
+                count -= batch;
             }
-            *FX_PTR.u32++ = VIF_STCYCL_2_3;
-            *FX_PTR.u32++ = VIF_VERTICES(FLARE_LAYERS * 4);
-            for (layer = 0; layer < FLARE_LAYERS; layer++) {
-                width = (flare->width * ((float)FLARE_STEPS - layer) + flare->endWidth * layer) / (float)FLARE_STEPS;
-                height = (flare->height * ((float)FLARE_STEPS - layer) + flare->endHeight * layer) / (float)FLARE_STEPS;
-                *FX_PTR.f32++ = flare->pos.x - right.x * width - up.x * height;
-                *FX_PTR.f32++ = flare->pos.y - right.y * width - up.y * height;
-                *FX_PTR.f32++ = flare->pos.z - right.z * width - up.z * height;
-                SPRITE_UV(GS_ADC, u0, v0);
-                *FX_PTR.f32++ = flare->pos.x + right.x * width - up.x * height;
-                *FX_PTR.f32++ = flare->pos.y + right.y * width - up.y * height;
-                *FX_PTR.f32++ = flare->pos.z + right.z * width - up.z * height;
-                SPRITE_UV(GS_ADC, u1, v0);
-                *FX_PTR.f32++ = flare->pos.x - right.x * width + up.x * height;
-                *FX_PTR.f32++ = flare->pos.y - right.y * width + up.y * height;
-                *FX_PTR.f32++ = flare->pos.z - right.z * width + up.z * height;
-                SPRITE_UV(0, u0, v1);
-                *FX_PTR.f32++ = flare->pos.x + right.x * width + up.x * height;
-                *FX_PTR.f32++ = flare->pos.y + right.y * width + up.y * height;
-                *FX_PTR.f32++ = flare->pos.z + right.z * width + up.z * height;
-                SPRITE_UV(0, u1, v1);
-            }
-            *FX_PTR.u32++ = VIF_STCYCL_1_1;
-            *FX_PTR.u32++ = VIF_SPRITE_KICK;
             FX_PTR.voidptr = vpDmaTag_Close(FX_PTR.voidptr);
         }
         AD_BEGIN(FX_PTR, 0);

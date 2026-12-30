@@ -38,9 +38,9 @@ typedef struct {
     short refs;
     int used : 1;
     int external : 1;
-    union {
+    struct {
         PS2TEX_T ps2;
-        unsigned char storage[192];
+        int pad[4];
     } platform __attribute__((aligned(16)));
 } NuTexInfo;
 

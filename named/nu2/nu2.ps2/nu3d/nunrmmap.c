@@ -2,6 +2,11 @@
 
 #define SOURCE NU_FILE3D("nunrmmap")
 #define NRM_SIZE 16
+#define NRM_DEFAULT_COLOUR 0x7fdfa080
+#define NRM_GIF_SPRITE 0xc003400000008001UL
+#define NRM_GIF_PALETTE 0xb003400000008001UL
+#define NRM_GIF_TRIANGLE 0x3002400000008003UL
+#define NRM_GIF_TRIANGLE_REGS 0x512
 #define NRM_TINT 0x7f7f7f7f
 #define NRM_PAL_WIDTH 8
 #define NRM_QUAD_BASE 0x1c0
@@ -19,11 +24,12 @@
 
 int temp_pal = 0;
 static float env_u = 0.0f, env_v = 0.0f;
-static int thecolour = 0x7fdfa080;
+static int thecolour = NRM_DEFAULT_COLOUR;
+/* Both initial values survive in the executable at 0x3bf718 and 0x3bf71c. */
 static short Kval = 1;
 static int Kfilter = 2;
 static int nrmmap_init = 0;
-int temp_pal_addr = 0;
+unsigned int temp_pal_addr = 0;
 
 /* Swap the middle CLUT banks and reserve index zero. */
 static void descrambleNormalTexture(NUTEX *tex)
@@ -55,13 +61,17 @@ static void descrambleNormalTexture(NUTEX *tex)
 static int normalMapCreate(int width, int height, unsigned char *src, unsigned char *dst,
                            int *palette, float scale)
 {
-    float max = 0.0f, here, right, below, dx, dy, inv, levels;
-    int x, y;
+    int levels = NRM_SIZE;
+    float max = 0.0f, here, right, below, dx, dy, inv;
+    int x, y, index;
     for (y = 0; y < height; y++) {
         for (x = 0; x < width; x++) {
-            here = (palette[src[y*width+x]] & 255) / 255.0f;
-            right = (palette[src[y*width+(x+1)%width]] & 255) / 255.0f;
-            below = (palette[src[((y+1)%height)*width+x]] & 255) / 255.0f;
+            index = *(src + y * width + x);
+            here = (palette[index] & 255) / 255.0f;
+            index = *(src + y * width + (x + 1) % width);
+            right = (palette[index] & 255) / 255.0f;
+            index = *(src + ((y + 1) % height) * width + x);
+            below = (palette[index] & 255) / 255.0f;
             dx = right - here;
             dy = below - here;
             if (dx < 0.0f) dx = -dx;
@@ -73,21 +83,25 @@ static int normalMapCreate(int width, int height, unsigned char *src, unsigned c
         }
     }
     inv = 1.0f / max;
-    levels = NRM_SIZE;
     for (y = 0; y < height; y++) {
         for (x = 0; x < width; x++) {
-            here = (palette[src[y*width+x]] & 255) / 255.0f;
-            right = (palette[src[y*width+(x+1)%width]] & 255) / 255.0f;
-            below = (palette[src[((y+1)%height)*width+x]] & 255) / 255.0f;
+            index = *(src + y * width + x);
+            here = (palette[index] & 255) / 255.0f;
+            index = *(src + y * width + (x + 1) % width);
+            right = (palette[index] & 255) / 255.0f;
+            index = *(src + ((y + 1) % height) * width + x);
+            below = (palette[index] & 255) / 255.0f;
             dx = (right - here) * inv;
             dy = (below - here) * inv;
-            dx = NuFloor((dx + 1.0f) * 0.5f * levels);
-            dy = NuFloor((dy + 1.0f) * 0.5f * levels);
+            dx = (dx + 1.0f) * 0.5f * levels;
+            dy = (dy + 1.0f) * 0.5f * levels;
+            dx = NuFloor(dx);
+            dy = NuFloor(dy);
             if (dx >= levels) dx = levels - 1.0f;
             if (dy >= levels) dy = levels - 1.0f;
             if (dx < 0.0f) dx = 0.0f;
             if (dy < 0.0f) dy = 0.0f;
-            dst[y*width+x] = ((int)dx & 15) | (((int)dy & 15) << 4);
+            dst[y*width+x] = (((int)dy & 15) << 4) | ((int)dx & 15);
         }
     }
     return 0;
@@ -106,24 +120,6 @@ static void create8(NUTEX *tex, int width, int height)
     memset(tex->pal, 0, TX_CLUT_BYTES);
 }
 
-/* Emit a packed STQ, colour and screen position for a sprite corner. */
-static inline void putCorner(RNDRSTREAM *rs, NUVTX_TLTC1 *v, float u, float t)
-{
-    unsigned char *colour = (unsigned char *)&v->diffuse;
-    *rs->ptr.f32++ = u;
-    *rs->ptr.f32++ = t;
-    *rs->ptr.f32++ = 1.0f;
-    rs->ptr.f32++;
-    *rs->ptr.u32++ = colour[0];
-    *rs->ptr.u32++ = colour[1];
-    *rs->ptr.u32++ = colour[2];
-    *rs->ptr.u32++ = colour[3];
-    *rs->ptr.u32++ = (int)(NuVpPixelWidth(0.0f) + v->pnt.x);
-    *rs->ptr.u32++ = (int)(NuVpPixelHeight(0.0f) + v->pnt.y);
-    *rs->ptr.u32++ = 0;
-    *rs->ptr.u32++ = 0;
-}
-
 /* Set the environment texture coordinates on both corners. */
 static inline void offsetCorners(NUVTX_TLTC1 *v)
 {
@@ -140,29 +136,62 @@ static void addQuadDraw(RNDRSTREAM *rs, int address, NUMTL *mtl, float offset)
         {{0, 0, 0}, 1, NRM_TINT, {0, 0}},
         {{255, 255, 0}, 1, NRM_TINT, {0.0625f, 0.0625f}}
     };
+    NUMTX mtx, *view;
     offsetCorners(v);
     rs->ptr.voidptr = vpDmaTag_Cnt(rs->ptr.voidptr);
     *rs->ptr.u32++ = 0;
     *rs->ptr.u32++ = 0;
     *rs->ptr.u32++ = VIF_FLUSHE;
     *rs->ptr.u32++ = VIF_UNPACK_V4_32(18, address);
-    *rs->ptr.u64++ = 0xc003400000008001UL;
+    *rs->ptr.u64++ = NRM_GIF_SPRITE;
     *rs->ptr.u32++ = NRM_REGS;
     *rs->ptr.u32++ = NRM_AD;
     GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
     GS_WRITE(rs->ptr, NRM_PRMODE, NRM_TEXTURE);
-    putCorner(rs, v, v[0].tc[0], v[0].tc[1]);
-    putCorner(rs, v+1, v[1].tc[0], v[1].tc[1]);
-    GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
-    GS_WRITE(rs->ptr, NRM_PRMODE, NRM_RESTORE_BLEND);
-    GS_WRITE(rs->ptr, GS_TEX0_1, NuTexGetTex0(mtl->tid, temp_pal));
-    *rs->ptr.u64++ = 0x3002400000008003UL;
-    *rs->ptr.u64++ = 0x512;
+    offset = 0.0f;
     *rs->ptr.f32++ = v[0].tc[0];
     *rs->ptr.f32++ = v[0].tc[1];
     *rs->ptr.f32++ = 1.0f;
     rs->ptr.f32++;
-    *rs->ptr.mtx44++ = *NuCameraGetViewMtx();
+    *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[0];
+    *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[1];
+    *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[2];
+    *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[3];
+    *rs->ptr.u32++ = (int)(NuVpPixelWidth(offset) + v[0].pnt.x);
+    *rs->ptr.u32++ = (int)(NuVpPixelHeight(offset) + v[0].pnt.y);
+    *rs->ptr.u32++ = 0;
+    *rs->ptr.u32++ = 0;
+    *rs->ptr.f32++ = v[1].tc[0];
+    *rs->ptr.f32++ = v[1].tc[1];
+    *rs->ptr.f32++ = 1.0f;
+    rs->ptr.f32++;
+    *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[0];
+    *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[1];
+    *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[2];
+    *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[3];
+    *rs->ptr.u32++ = (int)(NuVpPixelWidth(offset) + v[1].pnt.x);
+    *rs->ptr.u32++ = (int)(NuVpPixelHeight(offset) + v[1].pnt.y);
+    *rs->ptr.u32++ = 0;
+    *rs->ptr.u32++ = 0;
+    GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
+    GS_WRITE(rs->ptr, NRM_PRMODE, NRM_RESTORE_BLEND);
+    GS_WRITE(rs->ptr, GS_TEX0_1, NuTexGetTex0(mtl->tid, temp_pal));
+    *rs->ptr.u64++ = NRM_GIF_TRIANGLE;
+    *rs->ptr.u64++ = NRM_GIF_TRIANGLE_REGS;
+    *rs->ptr.f32++ = v[0].tc[0];
+    *rs->ptr.f32++ = v[0].tc[1];
+    *rs->ptr.f32++ = 1.0f;
+    rs->ptr.f32++;
+    /* The original builds this translated identity on the stack, then emits the view matrix. */
+    memset(&mtx, 0, sizeof(NUMTX));
+    mtx._00 = 1.0f;
+    mtx._11 = 1.0f;
+    mtx._22 = 1.0f;
+    mtx._33 = 1.0f;
+    view = NuCameraGetViewMtx();
+    mtx._30 = view->_30 * 1024.0f;
+    mtx._32 = view->_32 * 1024.0f;
+    *rs->ptr.mtx44++ = *view;
     rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
 }
 
@@ -193,6 +222,8 @@ static inline void setFrame(RNDRSTREAM *rs, int palette)
 void NuNormalMapCallback(NUMTL *mtl, RNDRSTREAM *rs, int pass)
 {
     switch (pass) {
+    case 1:
+        break;
     case 2:
         NuRndrStreamAddMtl(rs, mtl->fx2.voidptr);
         setFrame(rs, 1);
@@ -204,27 +235,6 @@ void NuNormalMapCallback(NUMTL *mtl, RNDRSTREAM *rs, int pass)
     }
 }
 
-/* Emit one sprite of the fixed palette and restore the texture binding. */
-static inline void paletteSprite(RNDRSTREAM *rs, NUVTX_TLTC1 *v, NUMTL *mtl, int mode,
-                                 int restore, float u, float t)
-{
-    *rs->ptr.u32++ = 0;
-    *rs->ptr.u32++ = 0;
-    *rs->ptr.u32++ = VIF_FLUSHE;
-    *rs->ptr.u32++ = NRM_DRAW;
-    *rs->ptr.u64++ = 0xb003400000008001UL;
-    *rs->ptr.u32++ = NRM_REGS;
-    *rs->ptr.u32++ = NRM_AD;
-    GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
-    GS_WRITE(rs->ptr, NRM_PRMODE, mode);
-    putCorner(rs, v, v[0].tc[0] + u, v[0].tc[1] + t);
-    putCorner(rs, v+1, v[1].tc[0] + u, v[1].tc[1] + t);
-    GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
-    GS_WRITE(rs->ptr, NRM_PRMODE, restore);
-    GS_WRITE(rs->ptr, GS_TEX0_1, NuTexGetTex0(mtl->tid, temp_pal));
-    rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
-}
-
 /* Build a fixed palette using a textured sprite and a smaller flat tint. */
 void NuNormalMapFixedPaletteCallback(NUMTL *mtl, RNDRSTREAM *rs, int pass)
 {
@@ -234,17 +244,105 @@ void NuNormalMapFixedPaletteCallback(NUMTL *mtl, RNDRSTREAM *rs, int pass)
         {{255, 255, 0}, 1, NRM_TINT, {0.25f, 0.25f}}
     };
     int alpha;
+    if (mtl->attrib.alpha)
+        alpha = 1;
+    else
+        alpha = 0;
     offsetCorners(v);
-    alpha = mtl->attrib.alpha != 0;
     switch (pass) {
+    case 1:
+        break;
     case 2:
         NuRndrStreamAddMtl(rs, mtl->fx2.voidptr);
         setFrame(rs, 1);
-        paletteSprite(rs, v, mtl, NRM_TEXTURE, NRM_RESTORE_BLEND, uoff, voff);
-        v[1].pnt.x = v[1].pnt.y = NRM_SIZE-1;
-        v[0].diffuse = v[1].diffuse = thecolour;
+        v[0].diffuse = NRM_TINT;
+        v[1].diffuse = NRM_TINT;
+        v[0].pnt.x = 0.0f;
+        v[0].pnt.y = 0.0f;
+        v[1].pnt.x = 255.0f;
+        v[1].pnt.y = 255.0f;
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = VIF_FLUSHE;
+        *rs->ptr.u32++ = NRM_DRAW;
+        *rs->ptr.u64++ = NRM_GIF_PALETTE;
+        *rs->ptr.u32++ = NRM_REGS;
+        *rs->ptr.u32++ = NRM_AD;
+        GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
+        GS_WRITE(rs->ptr, NRM_PRMODE, NRM_TEXTURE);
+        *rs->ptr.f32++ = v[0].tc[0] + uoff;
+        *rs->ptr.f32++ = v[0].tc[1] + voff;
+        *rs->ptr.f32++ = 1.0f;
+        rs->ptr.f32++;
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[0];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[1];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[2];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[3];
+        *rs->ptr.u32++ = (int)(NuVpPixelWidth(0.0f) + v[0].pnt.x);
+        *rs->ptr.u32++ = (int)(NuVpPixelHeight(0.0f) + v[0].pnt.y);
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.f32++ = v[1].tc[0] + uoff;
+        *rs->ptr.f32++ = v[1].tc[1] + voff;
+        *rs->ptr.f32++ = 1.0f;
+        rs->ptr.f32++;
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[0];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[1];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[2];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[3];
+        *rs->ptr.u32++ = (int)(NuVpPixelWidth(0.0f) + v[1].pnt.x);
+        *rs->ptr.u32++ = (int)(NuVpPixelHeight(0.0f) + v[1].pnt.y);
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
+        GS_WRITE(rs->ptr, NRM_PRMODE, NRM_RESTORE_BLEND);
+        GS_WRITE(rs->ptr, GS_TEX0_1, NuTexGetTex0(mtl->tid, temp_pal));
+        rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
+
+        v[0].diffuse = thecolour;
+        v[1].diffuse = thecolour;
+        v[0].pnt.x = 0.0f;
+        v[0].pnt.y = 0.0f;
+        v[1].pnt.x = NRM_SIZE - 1;
+        v[1].pnt.y = NRM_SIZE - 1;
         rs->ptr.voidptr = vpDmaTag_Cnt(rs->ptr.voidptr);
-        paletteSprite(rs, v, mtl, NRM_FLAT, NRM_RESTORE | (alpha << 6), uoff, voff);
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = VIF_FLUSHE;
+        *rs->ptr.u32++ = NRM_DRAW;
+        *rs->ptr.u64++ = NRM_GIF_PALETTE;
+        *rs->ptr.u32++ = NRM_REGS;
+        *rs->ptr.u32++ = NRM_AD;
+        GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
+        GS_WRITE(rs->ptr, NRM_PRMODE, NRM_FLAT);
+        *rs->ptr.f32++ = v[0].tc[0] + uoff;
+        *rs->ptr.f32++ = v[0].tc[1] + voff;
+        *rs->ptr.f32++ = 1.0f;
+        rs->ptr.f32++;
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[0];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[1];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[2];
+        *rs->ptr.u32++ = ((unsigned char *)&v[0].diffuse)[3];
+        *rs->ptr.u32++ = (int)(NuVpPixelWidth(0.0f) + v[0].pnt.x);
+        *rs->ptr.u32++ = (int)(NuVpPixelHeight(0.0f) + v[0].pnt.y);
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.f32++ = v[1].tc[0] + uoff;
+        *rs->ptr.f32++ = v[1].tc[1] + voff;
+        *rs->ptr.f32++ = 1.0f;
+        rs->ptr.f32++;
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[0];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[1];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[2];
+        *rs->ptr.u32++ = ((unsigned char *)&v[1].diffuse)[3];
+        *rs->ptr.u32++ = (int)(NuVpPixelWidth(0.0f) + v[1].pnt.x);
+        *rs->ptr.u32++ = (int)(NuVpPixelHeight(0.0f) + v[1].pnt.y);
+        *rs->ptr.u32++ = 0;
+        *rs->ptr.u32++ = 0;
+        GS_WRITE(rs->ptr, GS_TEXFLUSH, 0);
+        GS_WRITE(rs->ptr, NRM_PRMODE, NRM_RESTORE | GS_FIELD(alpha, 6));
+        GS_WRITE(rs->ptr, GS_TEX0_1, NuTexGetTex0(mtl->tid, temp_pal));
+        rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
         break;
     case 3:
         setFrame(rs, 0);

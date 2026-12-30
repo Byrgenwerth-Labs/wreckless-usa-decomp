@@ -68,7 +68,7 @@ typedef struct {
     NUVEC start, end;
     float width, spacing, jitter, widthRatio, taper;
     unsigned char type, fade;
-    NUCOLOUR32 colour;
+    unsigned int colour;
     int seed;
 } LightLaser;
 
@@ -98,7 +98,7 @@ void NuTexCloneTempAddr(int dst, int src);
 void NuTexCloneZbufferAddr(int tid);
 void NuRndrStreamLink(RNDRSTREAM *rs);
 void NuRndrStreamSetMisc(RNDRSTREAM *rs);
-void NuRndrStreamAddMtl(RNDRSTREAM *rs, NUMTL *mtl);
+int NuRndrStreamAddMtl(RNDRSTREAM *rs, NUMTL *mtl);
 void NuRndrEndSceneEx(int mode);
 void NuLightReset(void);
 void NuLgtCreateFogMesh(void);

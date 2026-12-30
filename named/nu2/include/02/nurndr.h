@@ -121,7 +121,7 @@ void NuRndrStreamFxMPG(int code);
 void NuRndrSetXYOffset(int x, int y);
 void NuRndrSetScissor(int left, int top, int right, int bottom);
 void NuRndrSetFrameMask(unsigned mask, int mode);
-void *vpDmaTag_RetEx(void *ptr, int vif0, int vif1);
+VARIPTR vpDmaTag_RetEx(void *ptr, int vif0, int vif1);
 VARIPTR vpDmaTag_RefEx(VARIPTR ptr, void *addr, int vif0, int vif1);
 void *vpDmaTag_Next(void *ptr, void *addr);
 void *vpDmaTag_Call(void *ptr, void *addr);
@@ -219,6 +219,11 @@ DEFORMERWEIGHTSARRAY *NuRndrCreateBlendShapeDeformerWeightsArray(int count);
 #define CURVE_COMPLEX 0x1a
 #define JOINT_COMPLEX 8
 #define CURVE_UNIT_SCALE 0x40
+#define SET_UNIT_SCALE(v) { \
+    (v)->x = 1.0f; \
+    (v)->y = 1.0f; \
+    (v)->z = 1.0f; \
+}
 void NuMtxSetRotateXYZVU0(NUMTX *m, NUANGVEC *angles);
 void NuAnimDataCalcTime(NUANIMDATA *data, float frame, NUANIMTIME *time);
 void NuAnimData2CalcTime(NUANIMDATA2 *data, float frame, NUANIMTIME *time);
@@ -334,8 +339,7 @@ typedef struct {
     *(p).u32++ = (g).words[3]; \
 }
 /* The effect packets write the 64-bit tag and the register list separately. */
-#define FX_GIF(p,tagval,regs) { \
-    NuGif header; \
+#define FX_GIF(p,header,tagval,regs) { \
     header.value[0] = (tagval); \
     *(p).u32++ = header.words[0]; \
     *(p).u32++ = header.words[1]; \
@@ -376,8 +380,14 @@ void NuVec4MtxTransformH(NUVEC4 *, NUVEC4 *, NUMTX *);
 unsigned int fptoui(float x);
 void NuRndrAnglesZX(NUVEC *v, NUVEC *angles);
 
-#define FAN_STEP 8192
+#define SPHERE_BANDS 8
+#define SPHERE_SLICES 32
+#define SPHERE_LAT_STEP (NU_HALF_TURN / SPHERE_BANDS)
+#define CYL_SIDES 4
+#define CYL_POINTS (CYL_SIDES + 1)
+#define CYL_VERTICES (2 * CYL_POINTS)
 #define FAN_SIDES 8
+#define FAN_STEP (NU_TURN / FAN_SIDES)
 #define FAN_POINTS (FAN_SIDES + 1)
 #define FAN_VERTICES (2 * FAN_POINTS)
 #define VU_SHAPE 175
