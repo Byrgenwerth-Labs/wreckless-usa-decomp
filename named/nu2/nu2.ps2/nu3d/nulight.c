@@ -1990,8 +1990,8 @@ void NuLightProcessSpot(int paused)
             case NULIGHT_MODE_MODSUB:
             default:
                 *DRAW_PTR.u64++ = SPOT_ALPHA_DEFAULT;
-                edgeAlpha = 0;
                 centreAlpha = 255;
+                edgeAlpha = 0;
                 break;
             case NULIGHT_MODE_MODCOL:
                 *DRAW_PTR.u64++ = SPOT_ALPHA_MODULATE;
@@ -2008,8 +2008,8 @@ void NuLightProcessSpot(int paused)
                 break;
             case NULIGHT_MODE_ADD:
                 *DRAW_PTR.u64++ = GS_ALPHA_ADD;
-                edgeAlpha = 0;
                 centreAlpha = 255;
+                edgeAlpha = 0;
                 break;
             }
             *DRAW_PTR.u64++ = GS_ALPHA_1;
@@ -2031,10 +2031,13 @@ void NuLightProcessSpot(int paused)
             rim = DRAW_PTR;
             for (j = 0; j <= SPOT_SECTORS; j++) {
                 int angle = j * (NU_TURN / SPOT_SECTORS);
+                float offsetX, offsetY;
 
                 SpotColour(edgeAlpha);
-                v[2].x = v[1].x + COS16(angle) * SPOT_X_SCALE * NuLightSpots[i].size * NuLightSpots[i].scale;
-                v[2].y = v[1].y + SIN16(angle) * SPOT_Y_SCALE * NuLightSpots[i].size;
+                offsetX = COS16(angle) * SPOT_X_SCALE * NuLightSpots[i].size * NuLightSpots[i].scale;
+                offsetY = SIN16(angle) * SPOT_Y_SCALE * NuLightSpots[i].size;
+                v[2].x = v[1].x + offsetX;
+                v[2].y = v[1].y + offsetY;
                 SpotProject(v, scale, depth);
             }
             GIF_END(DRAW_PTR);

@@ -340,10 +340,12 @@ extern TerPoly *ScaleTerrain;
 extern TerPoly ScaleTerrainT1[];
 extern TerPoly ScaleTerrainT2[];
 extern TerScanSlot *TempStackPtr;
-/* TempScanStack occupies 8192 bytes. Using its end as the polygon limit is a guess.
- * Both handle builders compare against a later address in the executable. */
 #define TEMP_STACK_SIZE 2048
 extern TerScanSlot TempScanStack[TEMP_STACK_SIZE];
+/* Both handle builders use the same byte displacement in all three releases.
+ * This limit lies past the 8192-byte array and does not prevent overflow. */
+#define TER_SCAN_END ((unsigned int)TempScanStack + 0x4a6f8)
+#define TER_SCAN_LAST_START (TER_SCAN_END - TER_SCAN_RESERVE * sizeof(TerScanSlot))
 extern NUMTX tertempmat;
 extern NUVEC4 tertempvec4;
 extern TerScanSlot *TerrOverRideScan;

@@ -186,6 +186,7 @@ void NuMtxInvH(NUMTX *d, NUMTX *m)
     sceVu0FMATRIX a;
     int pivot[4];
     int i, j, k;
+    int n = 4;
     float best, ratio, sum, divisor, temp;
 
     a[0][0] = m->_00;
@@ -205,12 +206,12 @@ void NuMtxInvH(NUMTX *d, NUMTX *m)
     a[3][2] = m->_32;
     a[3][3] = m->_33;
 
-    for (k = 0; k < 4; k++) {
+    for (k = 0; k < n; k++) {
         best = 0.0f;
         pivot[k] = 0;
-        for (i = k; i < 4; i++) {
+        for (i = k; i < n; i++) {
             sum = 0.0f;
-            for (j = k; j < 4; j++)
+            for (j = k; j < n; j++)
                 sum += NuFabs(a[i][j]);
             ratio = NuFabs(a[i][k]) / sum;
             if (ratio > best) {
@@ -222,7 +223,7 @@ void NuMtxInvH(NUMTX *d, NUMTX *m)
             return;
 
         if (pivot[k] != k) {
-            for (j = 0; j < 4; j++) {
+            for (j = 0; j < n; j++) {
                 temp = a[k][j];
                 a[k][j] = a[pivot[k]][j];
                 a[pivot[k]][j] = temp;
@@ -230,24 +231,24 @@ void NuMtxInvH(NUMTX *d, NUMTX *m)
         }
 
         divisor = a[k][k];
-        for (j = 0; j < 4; j++) {
+        for (j = 0; j < n; j++) {
             if (j != k) {
                 a[k][j] = -a[k][j] / divisor;
-                for (i = 0; i < 4; i++) {
+                for (i = 0; i < n; i++) {
                     if (i != k)
                         a[i][j] += a[i][k] * a[k][j];
                 }
             }
         }
-        for (i = 0; i < 4; i++)
+        for (i = 0; i < n; i++)
             a[i][k] /= divisor;
         a[k][k] = 1.0f / divisor;
     }
 
     /* Undo the row exchanges in reverse order, now on columns. */
-    for (k = 3; k >= 0; k--) {
+    for (k = n - 1; k >= 0; k--) {
         if (pivot[k] != k) {
-            for (i = 0; i < 4; i++) {
+            for (i = 0; i < n; i++) {
                 temp = a[i][k];
                 a[i][k] = a[i][pivot[k]];
                 a[i][pivot[k]] = temp;

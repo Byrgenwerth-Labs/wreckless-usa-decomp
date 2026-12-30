@@ -669,9 +669,12 @@ sceDmaTag *NuCvtDmaTriCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags,
     float u, v;
 
     u = v = 0.0f;
-    if (NuCvtPntEna && mtl->attrib.lighting == FAST_LIGHTING)
-        fast = mtl->fxid == 0;
-    shift = mtl->tid != -1;
+    if (NuCvtPntEna && mtl->attrib.lighting == FAST_LIGHTING && !mtl->fxid)
+        fast = 1;
+    if (mtl->tid != -1)
+        shift = 1;
+    else
+        shift = 0;
     tag.halves[0] = GIF_TRIANGLE;
     tag.halves[1] = GIF_REGS;
     strip.halves[0] = GIF_STRIP;
@@ -680,9 +683,9 @@ sceDmaTag *NuCvtDmaTriCFromIdx(VARIPTR *dst, NUVTX_TC1 *vertices, int flags,
     size = ((count + TRI_BATCH - 1) / TRI_BATCH * TRI_PACKET_WORDS + size) * 4;
     if (size >= TRI_BUFFER_LIMIT)
         NuErrorProlog(SOURCE, 1493)("vertex buffer too big %d (%d vrts)", size, count);
-    start = dst->dmatag;
-    nucvtgeo_lasttag = start;
-    p.voidptr = vpDmaTag_Cnt(start);
+    p = *dst;
+    nucvtgeo_lasttag = start = p.dmatag;
+    p.voidptr = vpDmaTag_Cnt(p.voidptr);
     p.dmatag[-1].mark = CVT_MARK;
     if (NuCvtPntOn) {
         NUIVEC *span = (NUIVEC *)&NuCvtPntSpan;
@@ -1403,11 +1406,10 @@ void NuCvtCalcFastPoint(NUVEC *min, NUVEC *max, NUMTL *mtl)
 /* Only split a geometry batch at a strip header. */
 static inline int stripBatch(WORD *indices, int left, int limit)
 {
-    int n = 0;
-    while (n < left) {
-        int next = n + 1;
+    int n = 0, next = 0;
+    while (next < left) {
         int length = *indices;
-        next += length;
+        next += 1 + length;
         indices += 1 + length;
         if (next > limit)
             break;

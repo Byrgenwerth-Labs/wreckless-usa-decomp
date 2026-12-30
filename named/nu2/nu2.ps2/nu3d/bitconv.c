@@ -162,7 +162,7 @@ int PageConv8to32(int width, int height, unsigned char *src, unsigned char *dst)
     int *blockX, *blockY;
     int x, y, index, block, nx, ny, row;
     int blockIndex;
-    int inPitch = 128, outPitch = 256, inBlockRow, outBlockRow;
+    int inPitch, outPitch, inBlockRow, outBlockRow;
     unsigned char *from, *to, *outPtr, *dest;
 
     blockX = malloc(BLOCKS_PER_PAGE * sizeof(int));
@@ -175,6 +175,8 @@ int PageConv8to32(int width, int height, unsigned char *src, unsigned char *dst)
             blockY[block] = y;
         }
     }
+    inPitch = 128;
+    outPitch = 256;
     nx = width / 16;
     ny = height / 16;
     memset(in, 0, sizeof(in));
@@ -271,9 +273,9 @@ int Conv4to32(int width, int height, unsigned char *src, unsigned char *dst)
 int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
 {
     unsigned char in[PAGE_BYTES], out[PAGE_BYTES];
+    int nx, ny, x, y, row;
+    int inWidth, inHeight, outWidth, outHeight, inRows;
     unsigned char *imagePtr, *bufferPtr;
-    int x, y, nx, ny, row;
-    int inWidth, inHeight, outWidth, outHeight, inRows, outRows;
 
     for (y = 0; y < GS_SIZE_COUNT; y++)
         if (width == (GS_MAX_SIZE >> y))
@@ -315,13 +317,15 @@ int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
                 imagePtr += inWidth * nx;
             }
             PageConv8to32(PAGE_WIDTH, PAGE_HEIGHT8, in, out);
-            outRows = nx * outHeight;
-            imagePtr = dst + outWidth * y * outRows + outWidth * x;
-            bufferPtr = out;
-            for (row = 0; row < outHeight; row++) {
-                memcpy(imagePtr, bufferPtr, outWidth);
-                imagePtr += outWidth * nx;
-                bufferPtr += 256;
+            {
+                int outRows = nx * outHeight;
+                imagePtr = dst + outWidth * y * outRows + outWidth * x;
+                bufferPtr = out;
+                for (row = 0; row < outHeight; row++) {
+                    memcpy(imagePtr, bufferPtr, outWidth);
+                    imagePtr += outWidth * nx;
+                    bufferPtr += 256;
+                }
             }
         }
     }

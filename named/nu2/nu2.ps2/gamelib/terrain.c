@@ -1,5 +1,6 @@
 #include "terrain.h"
 
+int TerrPlatDis = -1;
 void *crashdata;
 int PlatImpactId;
 int curSphereter;
@@ -26,6 +27,7 @@ short eshadhit;
 short shadroofhit;
 short eshadroofhit;
 int terraincnt;
+TerrShapeType *TerrShape;
 int TerrShapeAdjCnt;
 TerrainData *CurTerr;
 TerrainPickupData *PickupTerr;
@@ -35,6 +37,26 @@ int cntrots;
 NUVEC WallSplList[2 * TER_MAX_WALL_SEGMENTS];
 int WallSplCount;
 TerInfo *TerI;
+TerPoly *ScaleTerrain;
+TerPoly ScaleTerrainT1[TER_SCAN_SLOTS];
+TerPoly ScaleTerrainT2[TER_SCAN_SLOTS];
+TerScanSlot TempScanStack[TEMP_STACK_SIZE];
+TerScanSlot *TempStackPtr;
+TerScanSlot *TerrOverRideScan;
+/* The VU0 transform reads and writes whole quadwords. */
+NUMTX tertempmat __attribute__((aligned(16)));
+NUVEC4 tertempvec4 __attribute__((aligned(16)));
+TerSphere SphereData[TER_MAX_SPHERES];
+TerTrackInfo *CurTrackInfo;
+TerPoly TerrPolyInfo;
+int TerrPolyObj;
+int terrhitflags;
+float wallover;
+NUVEC TerrWallNorm;
+int PlatCrush;
+int plathitid;
+NUVEC PlatImpactNorm;
+TerPoly PlatImpactTer;
 
 /* Loads a .ter terrain file into buffer, populates terrain items, wall splines and crash data,
  * and precomputes XZ bounding boxes for 16-segment wall spline chunks. */
@@ -1785,31 +1807,32 @@ void NewScan(NUVEC *pos, int mask, int scanPlats) {
  * platform polygons into world-oriented copies in ScaleTerrain using VU0 scratch vectors. */
 void NewScanRot(NUVEC *pos, int mask) {
     NUVEC p;
-    NUVEC4 *v;
-    int cellIdx;
-    int j;
-    int oldestIdx;
-    int outCount;
     int scaleIdx;
-    int polyCount;
-    int i;
-    float minX;
-    float minZ;
-    float maxX;
-    float maxZ;
-    float relMinX;
-    float relMinZ;
-    float relMaxX;
-    float relMaxZ;
-    short *outHdr;
-    TerPoly **outPtr;
-    TerPoly **outEnd;
-    short *srcHdr;
-    TerPoly **srcPoly;
-    short *gridPtr;
+    NUVEC4 *v;
     TerItem *item;
     TerGroup *group;
     TerPoly *poly;
+    TerPoly **outPtr;
+    TerPoly **outEnd;
+    TerPoly **srcPoly;
+    short *outHdr;
+    short *srcHdr;
+    short *gridPtr;
+    float minX;
+    float maxX;
+    float minZ;
+    float maxZ;
+    float relMinX;
+    float relMaxX;
+    float relMaxZ;
+    float relMinZ;
+    int outCount;
+    int polyCount;
+    int oldestIdx;
+    int i;
+    int j;
+    int cellIdx;
+    int itemIdx;
 
     scaleIdx = 0;
     /* The aligned vector before v holds the first normal for the four-vector transform. */
@@ -1844,8 +1867,8 @@ void NewScanRot(NUVEC *pos, int mask) {
         minZ = p.z - 1.0f;
     } else {
         maxX = p.x + 0.1f;
-        maxZ = p.z + 0.1f;
         minX = p.x - 0.1f;
+        maxZ = p.z + 0.1f;
         minZ = p.z - 0.1f;
         outPtr = (TerPoly **)&TerI->scanBuf[1];
         outHdr = (short *)TerI->scanBuf;
@@ -1897,8 +1920,8 @@ void NewScanRot(NUVEC *pos, int mask) {
 
                     if (outCount != 0) {
                         outHdr[0] = outCount;
-                        outHdr[1] = *gridPtr;
                         outCount = 0;
+                        outHdr[1] = *gridPtr;
                         outHdr = (short *)outPtr;
                         outPtr = (TerPoly **)(outHdr + 2);
                     }
@@ -1925,8 +1948,7 @@ void NewScanRot(NUVEC *pos, int mask) {
         srcHdr = (short *)&CurTerr->scanCache[oldestIdx].firstHeader;
 
         while (srcHdr[0] > 0) {
-            int itemIdx = srcHdr[1];
-
+            itemIdx = srcHdr[1];
             srcPoly = (TerPoly **)(srcHdr + 2);
             item = &CurTerr->items[itemIdx];
 
@@ -5747,7 +5769,7 @@ int DeletePlatinst(int id) {
 
 /* Scans static terrain, platforms (when scanPlats is set), and wall splines overlapping the
  * swept box from pos along move padded by radius into TempScanStack, advancing TempStackPtr and
- * returning the scan handle or NULL if TempScanStack lacks room (float/int parameter order is a guess). */
+ * returning NULL if the first polygon slot exceeds the start limit (parameter order is a guess). */
 TerScanSlot *NewScanHandelFull(NUVEC *pos, NUVEC *move, float radius, int scanPlats, int mask) {
     NUVEC4 *v;
     TerPoly **outEnd;
@@ -5786,12 +5808,11 @@ TerScanSlot *NewScanHandelFull(NUVEC *pos, NUVEC *move, float radius, int scanPl
     outHdr = (short *)start;
     outPtr = (TerPoly **)(outHdr + 2);
     outEnd = (TerPoly **)(start + TER_SCAN_LIMIT);
-    /* The original limits are beyond TempScanStack. Using its end is a guess. */
-    if (outPtr > (TerPoly **)&TempScanStack[TEMP_STACK_SIZE - TER_SCAN_RESERVE]) {
+    if ((unsigned int)outPtr > TER_SCAN_LAST_START) {
         return NULL;
     }
-    if (outEnd > (TerPoly **)&TempScanStack[TEMP_STACK_SIZE]) {
-        outEnd = (TerPoly **)&TempScanStack[TEMP_STACK_SIZE];
+    if ((unsigned int)outEnd > TER_SCAN_END) {
+        outEnd = (TerPoly **)TER_SCAN_END;
     }
 
     outCount = 0;
@@ -6131,7 +6152,7 @@ TerScanSlot *NewScanHandelFull(NUVEC *pos, NUVEC *move, float radius, int scanPl
 
 /* Filters an existing scan handle (polygons and wall splines) to a smaller swept box from
  * pos along move padded by radius into TempScanStack, advancing TempStackPtr and returning the
- * new scan handle or NULL if scan is NULL or TempScanStack lacks room (float/int parameter order is a guess). */
+ * new handle or NULL for a null scan or a start past the limit (parameter order is a guess). */
 TerScanSlot *NewScanHandelSubset(TerScanSlot *scan, NUVEC *pos, NUVEC *move, float radius, int mask) {
     TerScanSlot *start;
     short *outHdr;
@@ -6165,12 +6186,11 @@ TerScanSlot *NewScanHandelSubset(TerScanSlot *scan, NUVEC *pos, NUVEC *move, flo
     outHdr = (short *)start;
     outPtr = (TerPoly **)(outHdr + 2);
     outEnd = (TerPoly **)(start + TER_SCAN_LIMIT);
-    /* The original limits are beyond TempScanStack. Using its end is a guess. */
-    if (outPtr > (TerPoly **)&TempScanStack[TEMP_STACK_SIZE - TER_SCAN_RESERVE]) {
+    if ((unsigned int)outPtr > TER_SCAN_LAST_START) {
         return NULL;
     }
-    if (outEnd > (TerPoly **)&TempScanStack[TEMP_STACK_SIZE]) {
-        outEnd = (TerPoly **)&TempScanStack[TEMP_STACK_SIZE];
+    if ((unsigned int)outEnd > TER_SCAN_END) {
+        outEnd = (TerPoly **)TER_SCAN_END;
     }
 
     if (move->x > 0.0f) {

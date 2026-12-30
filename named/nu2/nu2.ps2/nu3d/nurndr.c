@@ -89,16 +89,18 @@ int testshadcnt[8] = {0}, testcntp = 0, testdebug = 0;
 static void NuRndrOTFlush(void);
 
 /* Private names for operations also expanded inside the renderer (guesses). */
+/* The FX writers reuse the first tag for each output. Guess: a two-quadword
+ * scratch buffer, as in the particle packet writers at 0x2002b0 and 0x200378. */
 /* Build the VU packet for a single channel. */
 static inline void *BuildColourPacket(int code, FxBlueOrGreenData *data)
 {
-    NuGif header, st;
+    NuGif tags[2];
     VARIPTR p;
     void *packet = NuRndrStreamAlloc(16);
 
     p = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, 4, VU_BASE));
-    FX_GIF(p, header, FX_TAG_COLOUR, GS_RGBAQ);
-    FX_GIF(p, st, FX_TAG_ST, FX_ST_REGS);
+    FX_GIF(p, tags[0], FX_TAG_COLOUR, GS_RGBAQ);
+    FX_GIF(p, tags[0], FX_TAG_ST, FX_ST_REGS);
     *p.f32++ = data->x;
     *p.f32++ = data->y;
     *p.f32++ = data->w;
@@ -1109,19 +1111,19 @@ void NuRndrParticleGroup(void *dma, PartHeader *header, NUMTL *mtl, NUMTX *matri
 /* Build the VU packet for both colour channels. */
 void *NuRndrFxBlueAndGreenData(int code, void *data)
 {
-    NuGif header, st;
+    NuGif tags[2];
     VARIPTR p;
     void *packet = NuRndrStreamAlloc(24);
     int i;
 
     p = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, 21, VU_BASE));
-    FX_GIF(p, header, FX_TAG_COLOUR, GS_RGBAQ);
-    FX_GIF(p, header, FX_TAG_COLOUR, GIF_AD);
+    FX_GIF(p, tags[0], FX_TAG_COLOUR, GS_RGBAQ);
+    FX_GIF(p, tags[0], FX_TAG_COLOUR, GIF_AD);
     *p.u64++ = FX_ALPHA_SOURCE;
     *p.u64++ = GS_ALPHA_1;
     *p.u64++ = FX_ALPHA_ADD;
     *p.u64++ = GS_ALPHA_1;
-    FX_GIF(p, st, FX_TAG_ST, FX_ST_REGS);
+    FX_GIF(p, tags[0], FX_TAG_ST, FX_ST_REGS);
     for (i = 0; i < FX_CHANNEL_STRIPS; i++) {
         float u = i * 128.0f / 1024.0f + 0.0625f;
         float x = (i & 1) * FX_CHANNEL_WIDTH;
@@ -1146,14 +1148,14 @@ void *NuRndrFxBlueAndGreenData(int code, void *data)
 /* Build the VU packet for sprite tracks. */
 void *NuRndrFxSpriteSet(int code, FxSpriteSet *data)
 {
-    NuGif header, st;
+    NuGif tags[2];
     VARIPTR p;
     void *packet = NuRndrStreamAlloc(8 + data->tablecount * 5);
     int i;
 
     p = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, data->tablecount * 5 + 4, VU_BASE));
-    FX_GIF(p, header, FX_TAG_SPRITE, GS_RGBAQ);
-    FX_GIF(p, st, FX_TAG_ST, FX_ST_REGS);
+    FX_GIF(p, tags[0], FX_TAG_SPRITE, GS_RGBAQ);
+    FX_GIF(p, tags[0], FX_TAG_ST, FX_ST_REGS);
     *p.f32++ = data->zval;
     *p.f32++ = 0.0f;
     *p.u32++ = data->oiterations;
@@ -1195,14 +1197,14 @@ void *NuRndrFxSpriteSet(int code, FxSpriteSet *data)
 /* Build the VU packet for paired sprite tracks. */
 void *NuRndrFxSprite2Set(int code, FxSprite2Set *data)
 {
-    NuGif header, st;
+    NuGif tags[2];
     VARIPTR p;
     void *packet = NuRndrStreamAlloc(8 + data->tablecount * 8);
     int i;
 
     p = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, data->tablecount * 8 + 4, VU_BASE));
-    FX_GIF(p, header, FX_TAG_SPRITE, GS_RGBAQ);
-    FX_GIF(p, st, FX_TAG_ST, FX_ST_REGS);
+    FX_GIF(p, tags[0], FX_TAG_SPRITE, GS_RGBAQ);
+    FX_GIF(p, tags[0], FX_TAG_ST, FX_ST_REGS);
     *p.u32++ = (int)data->zval;
     *p.f32++ = 0.0f;
     *p.u32++ = data->oiterations;
@@ -3987,18 +3989,18 @@ void NuRndrWater(int paused)
                 v1 = (nextRow << 4) / WATER_TEXTURE_H;
 
                 x0 = (i << WATER_CELL_X_SHIFT) + TARGET_X;
-                x1 = (nextColumn << WATER_CELL_X_SHIFT) + TARGET_X;
+                x1 = ((i + 1) << WATER_CELL_X_SHIFT) + TARGET_X;
                 y0 = (j << WATER_CELL_Y_SHIFT) + TARGET_Y;
                 y1 = (nextRow << WATER_CELL_Y_SHIFT) + TARGET_Y;
 
                 dx00 = (int)(SIN16(watertab[j][i].du) * waveampx) - 8;
-                dx10 = (int)(SIN16(watertab[j][nextColumn].du) * waveampx) - 8;
+                dx10 = (int)(SIN16(watertab[j][i + 1].du) * waveampx) - 8;
                 dx01 = (int)(SIN16(watertab[nextRow][i].du) * waveampx) - 8;
-                dx11 = (int)(SIN16(watertab[nextRow][nextColumn].du) * waveampx) - 8;
+                dx11 = (int)(SIN16(watertab[nextRow][i + 1].du) * waveampx) - 8;
                 dy00 = (int)(COS16(watertab[j][i].dv) * waveampy) - 8;
-                dy10 = (int)(COS16(watertab[j][nextColumn].dv) * waveampy) - 8;
+                dy10 = (int)(COS16(watertab[j][i + 1].dv) * waveampy) - 8;
                 dy01 = (int)(COS16(watertab[nextRow][i].dv) * waveampy) - 8;
-                dy11 = (int)(COS16(watertab[nextRow][nextColumn].dv) * waveampy) - 8;
+                dy11 = (int)(COS16(watertab[nextRow][i + 1].dv) * waveampy) - 8;
 
                 PUT_RGBA(rndrstream_3d->ptr, GS_WHITE);
                 PUT_STQ(rndrstream_3d->ptr, u0, v0, 1.0f);
@@ -4280,22 +4282,26 @@ void NuRndrTrail(int head, TRAIL *trail, int size)
 {
     /* Only positions and diffuse colours are written here in the original. */
     NUVTX_TC1 vertices[MAX_FX_VERTS];
-    int count = 0, last = -1, intensity = 0, start = 0;
-    int end = head + 1;
-    int oldest = end - size;
-    int index, prior;
+    int intensity = 0, start = 0;
+    int count = 0, last = -1;
+    int cursor, index, prior;
+    int oldest, end;
 
-    for (; head > oldest; head--) {
-        index = head & (size - 1);
+    /* Stop before the oldest sample. Its successor fades to zero. */
+    end = head + 1;
+    oldest = end - size;
+
+    for (cursor = head; cursor > head + (1 - size); cursor--) {
+        index = cursor & (size - 1);
         if (trail[index].pos1.x != TRAIL_BREAK) {
             if (last != -1) {
-                int prev1 = (head - 1) & (size - 1);
-                int prev2 = (head - 2) & (size - 1);
+                int prev1 = (cursor - 1) & (size - 1);
+                int prev2 = (cursor - 2) & (size - 1);
                 int next = trail[index].intensity;
                 int alpha = next >> 24;
 
                 prior = intensity;
-                if (trail[prev1].pos1.x == TRAIL_BREAK || head - 1 <= oldest)
+                if (trail[prev1].pos1.x == TRAIL_BREAK || cursor - 1 <= oldest)
                     intensity = 0;
                 else if (trail[prev2].pos1.x == TRAIL_BREAK || start)
                     intensity = (alpha / 2) << 24;
@@ -5322,6 +5328,8 @@ sceGsFrame *NuRndrGetGsFrame(void)
     return &cur_rt;
 }
 
+/* The FX writers reuse the first tag for each output. Guess: a two-quadword
+ * scratch buffer, as in the particle packet writers at 0x2002b0 and 0x200378. */
 /* Build the VU packet for a single channel. */
 void *NuRndrFxBlueOrGreenData(int code, FxBlueOrGreenData *data)
 {

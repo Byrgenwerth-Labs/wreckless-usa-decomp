@@ -2105,8 +2105,7 @@ void Debris(int paused)
     globalframes++;
     NuRandSeed(debrisseed);
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
         debnext = debdata->next;
         switch (debdata->trigger_type) {
         case DEB_TRIGGER_NONE:
@@ -2117,11 +2116,9 @@ void Debris(int paused)
             }
             break;
         }
-        debdata = debnext;
     }
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
         debnext = debdata->next;
         debinfo = debtab[debdata->type];
         if (debinfo->numspheres != 0) {
@@ -2150,16 +2147,13 @@ void Debris(int paused)
                 debdata->sphere_next_emit = (debinfo->etime * DEB_TICKS_PER_SECOND) / debinfo->numspheres;
             }
         }
-        debdata = debnext;
     }
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
         debnext = debdata->next;
         if (debdata->reqdebcount != debdata->debcount) {
             DebReAlloc2(debdata);
         }
-        debdata = debnext;
     }
 
     for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
@@ -2194,28 +2188,22 @@ void Debris(int paused)
                     for (particle = 0; particle < debinfo->generate; particle++) {
                         debdata->genptr(debdata, debinfo);
                     }
-                } else if (debinfo->generate < 0) {
-                    if ((globalframes % ABS(debinfo->generate)) == 0) {
-                        debdata->genptr(debdata, debinfo);
-                    }
+                } else if (debinfo->generate < 0 && globalframes % ABS(debinfo->generate) == 0) {
+                    debdata->genptr(debdata, debinfo);
                 }
             }
         } else {
-            if (dist >= debinfo->cuton && (debinfo->cutoff == 0.0f || dist <= debinfo->cutoff)) {
-                if (debris_render_group == 0 || debdata->group_id == 0 || debdata->group_id == debris_render_group) {
-                    debdata->active = 1;
-                }
+            if (dist >= debinfo->cuton && (debinfo->cutoff == 0.0f || dist <= debinfo->cutoff) &&
+                (debris_render_group == 0 || debdata->group_id == 0 || debdata->group_id == debris_render_group)) {
+                debdata->active = 1;
             }
-            if (debdata->active == 0) {
-                if (debdata->reqcount != 0) {
-                    DebReAlloc(debdata, 0);
-                }
+            if (debdata->active == 0 && debdata->reqcount != 0) {
+                DebReAlloc(debdata, 0);
             }
         }
     }
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
         debnext = debdata->next;
         debinfo = debtab[debdata->type];
         if (debdata->delay == 0) {
@@ -2257,11 +2245,9 @@ void Debris(int paused)
                 }
             }
         }
-        debdata = debnext;
     }
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
         debnext = debdata->next;
         debinfo = debtab[debdata->type];
         if (debinfo->numspheres != 0) {
@@ -2288,7 +2274,6 @@ void Debris(int paused)
                 debdata->delay = 0;
             }
         }
-        debdata = debnext;
     }
 
     debris_emitter_stack_index = (debris_emitter_stack_index + 1) & DEB_STACK_MASK;

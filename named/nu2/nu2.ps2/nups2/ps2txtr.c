@@ -95,45 +95,58 @@ static inline void *endImage(void *dst)
     return vpDmaTag_Close(dst);
 }
 
+/* Round a dimension up to a power-of-two page boundary. */
+static inline int roundUp(int value, int step)
+{
+    value--;
+    return (value + step) & -step;
+}
+
 /* Create the upload packet and GS storage description for the next mip level. */
 static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
 {
-    int width = tex->width, height = tex->height;
-    int size, bytes, bpp, pairBytes, psm, tcc, texa, pageWidth, pageHeight, bw;
-    int x, y, i, offset, step, first, odd;
-    unsigned char pixel;
-    unsigned char *bits, *src;
     VARIPTR out, tag;
+    unsigned char *src, *bits;
+    int width, height, level, offset, step;
+    int pairBytes, psm, bpp, tcc, texa, pageWidth, pageHeight, bw;
+    int size, bytes, first, odd;
+    unsigned char pixel, nibble;
+    int rows, i, x, y;
+
+    width = tex->width;
+    height = tex->height;
     if (!width || !height)
         return 0;
-    width >>= ps->levels;
-    height >>= ps->levels;
     offset = 0;
+    level = ps->levels;
+    width >>= level;
+    height >>= level;
     bits = tex->bits;
     if (tex->mmcnt) {
         step = 1;
-        for (i = 0; i < ps->levels; i++)
+        for (i = 0; i < level; i++)
             offset += (tex->width >> i) * (tex->height >> i);
     } else {
-        step = 1 << ps->levels;
+        step = 1 << level;
     }
     switch (tex->type) {
     case NUTEX_PAL4:
         bits += offset >> 1;
-        size = NU_ALIGN16(width * height / 2);
         psm = PSMT4;
-        pairBytes = 1;
+        size = NU_ALIGN16(width * height / 2);
         bpp = 4;
+        pairBytes = 1;
         tcc = 1;
         texa = 0;
-        pageWidth = pageHeight = 128;
+        pageWidth = 128;
+        pageHeight = 128;
         break;
     case NUTEX_PAL8:
         bits += offset;
-        size = NU_ALIGN16(width * height);
         psm = PSMT8;
-        pairBytes = 2;
+        size = NU_ALIGN16(width * height);
         bpp = 8;
+        pairBytes = 2;
         tcc = 1;
         texa = 0;
         pageWidth = 128;
@@ -143,48 +156,51 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
     case NUTEX_RGB16:
     case NUTEX_RGBA16:
         bits += offset * 2;
-        size = NU_ALIGN16(width * height * 2);
         psm = PSMCT16;
-        pairBytes = 4;
+        size = NU_ALIGN16(width * height * 2);
         bpp = 16;
+        pairBytes = 4;
         tcc = 1;
         texa = 1;
-        pageWidth = pageHeight = 64;
+        pageWidth = 64;
+        pageHeight = 64;
         break;
     case NUTEX_RGB24:
         size = NU_ALIGN16(width * height * 3);
         bits += offset * 3;
         psm = PSMCT24;
-        pairBytes = 6;
         bpp = 32;
+        pairBytes = 6;
         tcc = 0;
         texa = 1;
-        pageHeight = 32;
         pageWidth = 64;
+        pageHeight = 32;
         break;
     case NUTEX_RGBA32:
     case NUTEX_PAL4_S:
     case NUTEX_PAL8_S:
         bits += offset * 4;
-        size = NU_ALIGN16(width * height * 4);
         psm = PSMCT32;
-        pairBytes = 8;
+        size = NU_ALIGN16(width * height * 4);
         bpp = 32;
+        pairBytes = 8;
         tcc = 1;
         texa = 0;
-        pageHeight = 32;
         pageWidth = 64;
+        pageHeight = 32;
         break;
     }
-    if (width < TX_MIN_SIZE || height < TX_MIN_SIZE || ps->levels >= TX_LEVELS)
+    if (width < TX_MIN_SIZE || height < TX_MIN_SIZE)
+        return 0;
+    if (ps->levels >= TX_LEVELS)
         return 0;
     bytes = size + TX_HEADER_SIZE;
-    bytes += ((bytes + TX_MAX_TRANSFER - 1) / TX_MAX_TRANSFER) * TX_DIRECT_SIZE;
-    bw = ((width - 1 + pageWidth) & -pageWidth) / TX_ROW;
-    if (pageHeight < height)
+    bw = roundUp(width, pageWidth) / TX_ROW;
+    if (height >= pageHeight)
         pageHeight = height;
     pageHeight *= TX_ROW;
     ps->storage[ps->levels] = (((bw * bpp * pageHeight) >> 3) + (TX_PAGE - 1)) & ~(TX_PAGE - 1U);
+    bytes += ((bytes + TX_MAX_TRANSFER - 1) / TX_MAX_TRANSFER) * TX_DIRECT_SIZE;
     ps->load[ps->levels] = NuMemAllocFn(bytes, SOURCE, 617);
     ps->packet_size[ps->levels] = bytes;
     if (ps->load[ps->levels]) {
@@ -306,11 +322,11 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
                     switch (tex->type) {
                     case NUTEX_PAL4:
                         src = bits + pairBytes * y * tex->width / 2 + x / 2;
-                        pixel = (*src >> (4 - (x & 1) * 4)) & 15;
+                        nibble = (*src >> (4 - (x & 1) * 4)) & 15;
                         if (!odd)
-                            *out.u8 = pixel;
+                            *out.u8 = nibble;
                         else
-                            *out.u8++ |= pixel << 4;
+                            *out.u8++ |= nibble << 4;
                         odd = 1 - odd;
                         break;
                     case NUTEX_PAL4_S:
@@ -340,7 +356,7 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
                         *out.u8++ = src[2];
                         *out.u8++ = src[1];
                         *out.u8++ = src[0];
-                        src += step * 3;
+                        src += step + step * 2;
                         break;
                     case NUTEX_RGBA32:
                         *out.u8++ = src[3];
@@ -368,7 +384,12 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
                 switch (width) {
                 case 32: ps->storage[ps->levels] = 8; break;
                 case 16: ps->storage[ps->levels] = 10; break;
-                case 8: ps->storage[ps->levels] = psmt4_col96off[MAX((height * 2) >> 4, 1)]; break;
+                case 8:
+                    rows = height * 2 >> 4;
+                    if (rows <= 0)
+                        rows = 1;
+                    ps->storage[ps->levels] = psmt4_col96off[rows];
+                    break;
                 default: ps->blocks += ps->storage[ps->levels] >> 8; break;
                 }
                 break;
@@ -397,7 +418,7 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
         switch (tex->type) {
         case NUTEX_PAL4_S:
             width = tex->width * 2;
-            bw = TX_ALIGN(width, TX_EIGHT_WIDTH) >> 6;
+            bw = roundUp(width, TX_EIGHT_WIDTH) / TX_ROW;
             ps->tbw[ps->levels] = bw;
             ps->psm = PSMT4;
             ps->tw++;
@@ -405,7 +426,7 @@ static int GenTextureLoad(NUTEX *tex, PS2TEX_T *ps)
             break;
         case NUTEX_PAL8_S:
             width = tex->width * 2;
-            bw = TX_ALIGN(width, TX_EIGHT_WIDTH) >> 6;
+            bw = roundUp(width, TX_EIGHT_WIDTH) / TX_ROW;
             ps->tbw[ps->levels] = bw;
             ps->psm = PSMT8;
             ps->tw++;

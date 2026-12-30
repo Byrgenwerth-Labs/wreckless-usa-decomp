@@ -113,7 +113,7 @@ void *NuRndrStreamAlloc(int qwords);
 void NuRndrStreamLink(RNDRSTREAM *rs);
 void NuRndrStreamSetMisc(RNDRSTREAM *rs);
 int NuRndrStreamAddMtl(RNDRSTREAM *rs, NUMTL *mtl);
-void NuRndrSetLocalMtx(NUMTX *m, int clip);
+int NuRndrSetLocalMtx(NUMTX *m, int clip);
 int NuRndrStreamSetViewMtxScissorClip(RNDRSTREAM *rs);
 int NuRndrStreamSetLocalMtx(RNDRSTREAM *rs);
 int NuRndrStreamSetViewMtx(RNDRSTREAM *rs);
