@@ -235,7 +235,7 @@ void drawClippedPortal(NUPORTAL *portal, NUROOM *room, NUVEC *min, NUVEC *max, N
 }
 
 /* Return the index of the portal room containing pos, or -1 if none. */
-int NuPortalWhichRoom(NUGSCENE *scene, NUVEC *pos)
+short NuPortalWhichRoom(NUGSCENE *scene, NUVEC *pos)
 {
     short found_rooms[2];
     NUPORTALINFO *portal_info;
@@ -677,38 +677,35 @@ void roomRecursive(NUGSCENE *scene, NUFRUSTRUM *frustrum, short roomid, short pr
 
     for (i = 0; i < room->nportals; i++) {
         portal = &scene->portal_info.portals[room->portals[i]];
-        if (portal->left_room == roomid) {
-            next_room = portal->right_room;
-        } else {
-            next_room = portal->left_room;
+        next_room = portal->left_room == roomid ? portal->right_room : portal->left_room;
+        if (next_room == prev_roomid) {
+            continue;
         }
-        if (next_room != prev_roomid) {
-            portal_vis = checkPortalVisibility(portal, frustrum);
-            switch (portal_vis) {
-            default:
-                roomRecursive(scene, frustrum, next_room, roomid);
-                break;
-            case 1:
-                drawPortal(portal, &scene->portal_info.rooms[next_room], 0xffff00ff);
-                new_frustrum = createPortalFrustrum(portal, next_room);
-                roomRecursive(scene, new_frustrum, next_room, roomid);
-                break;
-            case 2:
-                switch (clipPortal(portal, &scene->portal_info.rooms[next_room], next_room, frustrum, &new_frustrum)) {
-                case 0:
-                    break;
-                case 1:
-                    roomRecursive(scene, new_frustrum, next_room, roomid);
-                    break;
-                case 4:
-                    frustrum->roomid = next_room;
-                    roomRecursive(scene, frustrum, next_room, roomid);
-                    break;
-                }
-                break;
+        portal_vis = checkPortalVisibility(portal, frustrum);
+        switch (portal_vis) {
+        case 1:
+            drawPortal(portal, &scene->portal_info.rooms[next_room], 0xffff00ff);
+            new_frustrum = createPortalFrustrum(portal, next_room);
+            roomRecursive(scene, new_frustrum, next_room, roomid);
+            break;
+        case 0:
+            break;
+        case 2:
+            switch (clipPortal(portal, &scene->portal_info.rooms[next_room], next_room, frustrum, &new_frustrum)) {
             case 0:
                 break;
+            case 1:
+                roomRecursive(scene, new_frustrum, next_room, roomid);
+                break;
+            case 4:
+                frustrum->roomid = next_room;
+                roomRecursive(scene, frustrum, next_room, roomid);
+                break;
             }
+            break;
+        default:
+            roomRecursive(scene, frustrum, next_room, roomid);
+            break;
         }
     }
 }
@@ -752,22 +749,18 @@ int NuPortalVisibility(NUGSCENE *scene)
         return 0;
     }
 
+    cam_plane.x = near_clip_plane.x = local_inv_view_mtx._20;
+    cam_plane.y = near_clip_plane.y = local_inv_view_mtx._21;
+    cam_plane.z = near_clip_plane.z = local_inv_view_mtx._22;
+
     near_pt.x = world_campos.x + local_inv_view_mtx._20 * nearclip;
     near_pt.y = world_campos.y + local_inv_view_mtx._21 * nearclip;
     near_pt.z = world_campos.z + local_inv_view_mtx._22 * nearclip;
 
-    near_clip_plane.x = local_inv_view_mtx._20;
-    near_clip_plane.y = local_inv_view_mtx._21;
-    near_clip_plane.z = local_inv_view_mtx._22;
-
-    cam_plane.x = local_inv_view_mtx._20;
-    cam_plane.y = local_inv_view_mtx._21;
-    cam_plane.z = local_inv_view_mtx._22;
-    cam_plane.w = -(world_campos.x * cam_plane.x + world_campos.y * cam_plane.y +
-                    world_campos.z * cam_plane.z);
-
     near_clip_plane.w = -(near_pt.x * near_clip_plane.x + near_pt.y * near_clip_plane.y +
                           near_pt.z * near_clip_plane.z);
+    cam_plane.w = -(world_campos.x * cam_plane.x + world_campos.y * cam_plane.y +
+                    world_campos.z * cam_plane.z);
 
     frustrum = buildFrustrum(&nuvec_minus_one, &nuvec_one, -2);
     drawViewFrustrum();

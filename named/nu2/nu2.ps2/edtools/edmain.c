@@ -1,18 +1,18 @@
 #include "nu2.h"
 #include "edtools.h"
 
-int ed_init = 0;
-EDREG *ed_list = NULL;
-EDREG *ed_curr = NULL;
-int ed_module_active = 0;
-EdUIMenu *ed_main_menu = NULL;
-EdUIMenu *ed_cfg_menu = NULL;
-NUFNT *ed_fnt = NULL;
-NUCAMERA *edmaincam = NULL;
-NUVEC *ed_loc = NULL;
-int edmain_auto_speed = 0;
-int editor_return;
-char ed_levelfile[256];
+static int ed_init = 0;
+static EDREG *ed_list = NULL;
+static EDREG *ed_curr = NULL;
+static int ed_module_active = 0;
+static EdUIMenu *ed_main_menu = NULL;
+static EdUIMenu *ed_cfg_menu = NULL;
+static NUFNT *ed_fnt = NULL;
+static NUCAMERA *edmaincam = NULL;
+static NUVEC *ed_loc = NULL;
+int edmain_auto_speed = 1;
+static int editor_return;
+static char ed_levelfile[256];
 
 /* Renders the active editor module if one is running, otherwise renders the editor main menu. */
 void edmainRender(void)
@@ -137,7 +137,7 @@ void cbmcfgCameraSpeed(EdUIMenu *menu, EdUIItem *item)
     float div;
     float speed;
 
-    div = 512.0f / item->val;
+    div = 512.0f / ((EdUISlider *)item)->val;
     speed = 0.2f / div;
     edcamSetSpeed(speed, speed, speed, 1.0f / div);
 }
@@ -153,11 +153,10 @@ void cbSetAutoSpeed(EdUIMenu *menu, EdUIItem *item)
     }
 }
 
-/* Builds the editor configuration submenu and the main editor options menu from registered modules.
- * guess: the 16-byte stack initializer contents at 0x0047aa30 are not in the listing. */
+/* Builds the editor configuration submenu and the main editor options menu from registered modules. */
 void edmainCreateMainMenu(void)
 {
-    EdUIColours colours = { 0x80ffffff, 0x80ffff00, 0x80808080, 0x80404040 }; /* guess */
+    EdUIColours colours = { { 0x80000000, 0x80ff0000 }, { 0x80808080, 0x80404040 } };
     EDREG *reg;
     EdUIItem *item;
 
@@ -174,26 +173,25 @@ void edmainCreateMainMenu(void)
     if (ed_main_menu != NULL) {
         for (reg = ed_list; reg != NULL; reg = reg->succ) {
             item = eduiMenuAddItem(ed_main_menu,
-                                   eduiItemSelCreate(reg, &colours, 0, 1, cbMMRegSel, reg->name));
+                                   eduiItemSelCreate((unsigned int)reg, &colours, 0, 1, cbMMRegSel, reg->name));
             if (reg == ed_curr) {
                 eduiMenuHighlight(ed_main_menu, item);
             }
         }
         eduiMenuAddItem(ed_main_menu,
-                        eduiItemSelCreate(NULL, &colours, 0, 0, cbMMEditorConfig, "Editor Config"));
+                        eduiItemSelCreate(0, &colours, 0, 0, cbMMEditorConfig, "Editor Config"));
         eduiMenuAddItem(ed_main_menu,
-                        eduiItemSelCreate(NULL, &colours, 0, 0, cbMMReturnToApp, "Return To App"));
+                        eduiItemSelCreate(0, &colours, 0, 0, cbMMReturnToApp, "Return To App"));
         eduiMenuFitWidth(ed_main_menu, 8);
     }
 }
 
-/* Processes input for the editor main menu if it exists and returns the menu process result. */
-int edmainMainMenuProc(NUPAD *pad, float dt)
+/* Processes input for the editor main menu if it exists. */
+void edmainMainMenuProc(float dt, NUPAD *pad)
 {
     if (ed_main_menu != NULL) {
-        return eduiMenuProcess(ed_main_menu, pad, dt);
+        eduiMenuProcess(ed_main_menu, dt, pad);
     }
-    return 0;
 }
 
 /* Renders the editor main menu if it exists. */
@@ -244,7 +242,7 @@ int edmainProcess(NUPAD *pad, float dt)
         if (ed_curr == NULL) {
             ed_curr = ed_list;
         }
-        edmainMainMenuProc(pad, dt);
+        edmainMainMenuProc(dt, pad);
     }
     return editor_return;
 }
@@ -283,8 +281,7 @@ void edmainInit(NUFNT *font, char *levelfile)
     ed_init = 1;
 }
 
-/* Closes the editor subsystem, freeing the camera, closing all registered modules, and destroying menus.
- * guess: the call target at 0x001a10a0 (masked by gcc2_compiled.) is named NuCameraDestroy. */
+/* Closes the editor subsystem, freeing the camera, closing all registered modules, and destroying menus. */
 void edmainClose(void)
 {
     if (ed_init) {
@@ -322,15 +319,12 @@ NUVEC *edmainQueryLocVec(void)
 }
 
 /* Main menu callback that activates the selected editor module and calls its Enter callback. */
-void cbMMRegSel(EdUIMenu *menu, EdUIItem *item)
+void cbMMRegSel(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)
 {
-    EDREG *reg;
-
+    ed_curr = (EDREG *)item->data;
     ed_module_active = 1;
-    reg = (EDREG *)item->data;
-    ed_curr = reg;
-    if (reg->Enter != NULL) {
-        reg->Enter();
+    if (ed_curr->Enter != NULL) {
+        ed_curr->Enter();
     }
 }
 

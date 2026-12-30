@@ -1,18 +1,25 @@
 #include "nu2.h"
 
+#define RAIN_UNINITIALIZED 123456.0f
+#define RAIN_MAX_DROPS 640
+
 int NuRainKey = -1;
 int testrain = 1;
-NUMTX NuRainOld = { 123456.0f };
+NUMTX NuRainOld = {
+    RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED,
+    RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED,
+    RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED,
+    RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED, RAIN_UNINITIALIZED
+};
 float NuRainFall = 0.0f;
-int NuCamAngx;
-int NuCamAngy;
-int NuCamAngxEx;
-int NuRainTwist;
-int NuRainWob;
-int NuRainInactive;
+int NuCamAngx = 0;
+int NuCamAngy = 0;
+int NuCamAngxEx = 0;
+int NuRainTwist = 0;
+int NuRainWob = 0;
+int NuRainInactive = 0;
 
-/* Updates the rain debris particle system, compensating for camera jumps and spawning new raindrops.
- * Call target names NuFabs, NuWindRand, and DebUpdateDma (masked by gcc2_compiled.) are guesses. */
+/* Updates the rain debris particle system, compensating for camera jumps and spawning new raindrops. */
 void NuRainProcess(int paused)
 {
     NUVEC delta;
@@ -20,11 +27,12 @@ void NuRainProcess(int paused)
     int i;
     int numdrops;
     int ang;
+    int dir;
     float spread;
     float dist;
     float height;
 
-    if (NuRainOld._00 == 123456.0f) {
+    if (NuRainOld._00 == RAIN_UNINITIALIZED) {
         NuRainOld = global_camera.mtx;
     }
 
@@ -35,9 +43,9 @@ void NuRainProcess(int paused)
             if (NuRainKey != -1) {
                 debkeydata[NuRainKey].type = LookupDebrisEffectPage("DAVE_RAIN", 0);
                 if (debkeydata[NuRainKey].type != -1) {
-                    DebReAlloc(&debkeydata[NuRainKey], 640);
+                    DebReAlloc(&debkeydata[NuRainKey], RAIN_MAX_DROPS);
                     debkeydata[NuRainKey].pointer = 0;
-                    DebUpdateDma(debtab[debkeydata[NuRainKey].type]);
+                    GenericDebinfoDmaTypeUpdate(debtab[debkeydata[NuRainKey].type]);
                 }
             }
         }
@@ -114,12 +122,12 @@ void NuRainProcess(int paused)
                     deb->my = -15.0f;
                     deb->mz = COS16(NuCamAngx) * 3.0f + (float)NuWindRand() / (65535.0f * 2.0f) - 0.25f;
 
-                    ang = NuCamAngy + ang;
-                    deb->x = global_camera.mtx._30 + SIN16(ang) * dist
+                    dir = NuCamAngy + ang;
+                    deb->x = global_camera.mtx._30 + SIN16(dir) * dist
                            - SIN16(NuCamAngy) * 2.0f * (COS16(NuCamAngxEx) * 0.75f + 0.25f)
                            + (deb->mx * height) / deb->my;
                     deb->y = global_camera.mtx._31 + height;
-                    deb->z = global_camera.mtx._32 + COS16(ang) * dist
+                    deb->z = global_camera.mtx._32 + COS16(dir) * dist
                            - COS16(NuCamAngy) * 2.0f * (COS16(NuCamAngxEx) * 0.75f + 0.25f)
                            + (deb->mz * height) / deb->my;
 
@@ -216,7 +224,6 @@ void NuRainDrawShape(float pitchCos)
     int alpha;
     float stretch;
     float size;
-    float a;
 
     NuRndrStreamLink(rndrstream_ptl);
     NuRndrStreamSetMisc(rndrstream_ptl);
@@ -254,22 +261,26 @@ void NuRainDrawShape(float pitchCos)
     size = pitchCos * 0.25f + 0.75f;
 
     if (NuRainFall > 0.25f) {
+        float opacity;
+
         x = (int)(SIN16(NuRainWob) * 128.0f + 224.0f);
         y = (int)(COS16(NuRainWob) * 16.0f + 32.0f);
-        a = (NuRainFall - 0.25f) * 448.0f;
-        alpha = (int)a;
-        if (a > 112.0f) {
+        opacity = (NuRainFall - 0.25f) * 448.0f;
+        alpha = (int)opacity;
+        if (opacity > 112.0f) {
             alpha = 112;
         }
         NuRainDrawDrop(x, y, size, stretch, alpha);
     }
 
     if (NuRainFall > 0.5f) {
+        float opacity;
+
         x = (int)(SIN16(NuRainWob + 27000) * 128.0f + 192.0f);
         y = (int)(COS16(NuRainWob + 17000) * 16.0f + 128.0f);
-        a = (NuRainFall - 0.25f) * 384.0f;
-        alpha = (int)a;
-        if (a > 96.0f) {
+        opacity = (NuRainFall - 0.25f) * 384.0f;
+        alpha = (int)opacity;
+        if (opacity > 96.0f) {
             alpha = 96;
         }
         NuRainDrawDrop(x, y, size, stretch, alpha);
@@ -301,7 +312,7 @@ void NuRainDrawShape(float pitchCos)
 }
 
 /* Renders the raindrop texture and particle group, then updates the 64 rotated quad shapes in the particle DMA header.
- * Call target DebUpdateDma (masked by gcc2_compiled.) and parameter order of NuRndrParticleGroup are guesses. */
+ * The order of NuRndrParticleGroup's parameters is a guess. */
 void NuRainDraw(int vramAddr)
 {
     VARIPTR scratch;
@@ -352,7 +363,7 @@ void NuRainDraw(int vramAddr)
 
     if (NuRainKey != -1 && debkeydata[NuRainKey].count > 0) {
         if (debtab[debkeydata[NuRainKey].type]->DmaDebTypePointer == NULL) {
-            DebUpdateDma(debtab[debkeydata[NuRainKey].type]);
+            GenericDebinfoDmaTypeUpdate(debtab[debkeydata[NuRainKey].type]);
         }
 
         NuRainDrawShape(COS16(NuCamAngxEx));

@@ -1,10 +1,24 @@
-#include "nu2.h"
+#include "glutils.h"
 
-extern int balls_up;
-extern void *ballsbase;
-extern unsigned char *randtab_ptr;
-extern int nutex_force_overbrighten;
-void CheckRandomTable(void);
+#define RAW_BUFFER_SIZE 0x80000
+#define RAW_GREEN_KEY 0x03e0
+#define RAW_ALPHA_BIT 0x8000
+#define RAW_RGB555_MAX 31
+#define RAW_UNIT_ALPHA 128
+#define RAW_SHARPEN_GAIN 200
+#define RAW_SHARPEN_TOP_LEFT 48
+#define RAW_SHARPEN_LIMIT 32
+#define RAW_FIT_PASSES 128
+#define RAW_FIT_LIMIT 300
+#define RAW_ALPHA_STEP 16
+#define RAW_ALPHA_RETRY_STEP 8
+#define RAW_MIN_ALPHA 64
+#define RAW_COLOUR_ERROR_LIMIT 64
+#define RAW_FIRST_COLOUR_PASS 65
+#define RAW_LAST_COLOUR_PASS 99
+
+static int balls_up = 0;
+static char *ballsbase;
 
 /* Ensures the scratch buffer for loading .raw textures is allocated, warning if
  * it has to be allocated on the fly (or erroring if .raw loading is disabled). */
@@ -15,7 +29,7 @@ void BallsInitWarn(void)
             "You have attempted to load a .raw file - this feature has been disabled");
     }
     if (ballsbase == NULL) {
-        ballsbase = NuMemAllocFn(0x80000, "..\\nu2.ps2\\gamelib\\glutils.c", 63);
+        ballsbase = NuMemAllocFn(RAW_BUFFER_SIZE, "..\\nu2.ps2\\gamelib\\glutils.c", 63);
         NuDebugMsgProlog("..\\nu2.ps2\\gamelib\\glutils.c", 64)(
             "+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+-+");
         NuDebugMsgProlog("..\\nu2.ps2\\gamelib\\glutils.c", 65)(
@@ -42,7 +56,7 @@ void BallsInitWarn(void)
 }
 
 /* Loads a 256x256 16-bit big-endian RGB555 .raw texture, expands it to 32-bit
- * RGBA with 0x03e0 treated as transparent black, and builds an alpha-blended
+ * colour with the green key mapped to black, and builds an alpha-blended
  * material for it. */
 NUMTL *CreateAlphaBlendTexture256(char *filename, int uvmode, int alpha)
 {
@@ -66,17 +80,25 @@ NUMTL *CreateAlphaBlendTexture256(char *filename, int uvmode, int alpha)
     dst = (unsigned int *)buf + 256 * 256;
     src = (unsigned short *)buf + 256 * 256;
     for (i = 0; i < 256 * 256; i++) {
-        unsigned short pixel;
+        unsigned short raw, pixel;
+        int swapped;
         unsigned int rgba;
 
-        pixel = *--src;
-        pixel = (pixel >> 8) | ((pixel & 0xff) << 8);
+        raw = *--src;
+        swapped = (raw >> 8) | ((raw & 0xff) << 8);
         dst--;
-        pixel = (pixel == 0x3e0) ? 0 : (pixel | 0x8000);
-        rgba = (((pixel & 0x1f) * 255) / 31) << 24;
-        rgba |= ((((pixel >> 5) & 0x1f) * 255) / 31) << 16;
-        rgba |= ((((pixel >> 10) & 0x1f) * 255) / 31) << 8;
-        rgba |= 0x80;
+
+        if (swapped == RAW_GREEN_KEY) {
+            swapped = 0;
+        } else {
+            swapped |= RAW_ALPHA_BIT;
+        }
+
+        rgba = (unsigned int)(((swapped & RAW_RGB555_MAX) * 255) / RAW_RGB555_MAX) << 24;
+        pixel = swapped;
+        rgba |= ((((pixel >> 5) & RAW_RGB555_MAX) * 255) / RAW_RGB555_MAX) << 16;
+        rgba |= ((((pixel >> 10) & RAW_RGB555_MAX) * 255) / RAW_RGB555_MAX) << 8;
+        rgba |= RAW_UNIT_ALPHA;
         *dst = rgba;
     }
 
@@ -210,9 +232,16 @@ NUMTL *CreateAlphaBlendTexturewhHigh_32(char *filename, int uvmode, int alpha, i
     unsigned char *src;
     int i;
     int old_overbrighten;
+    int x, y;
+    int src_off, best_off;
+    int r, g, b, a;
+    int worst_error, diff;
+    int base_r, base_g, base_b;
+    int target_sum, est_sum;
+    int target, estimate;
 
     BallsInitWarn();
-    dst = ballsbase;
+    dst = (unsigned char *)ballsbase;
     if (highstate == 0) {
         tmp = dst + 0x10000;
     } else {
@@ -222,265 +251,259 @@ NUMTL *CreateAlphaBlendTexturewhHigh_32(char *filename, int uvmode, int alpha, i
     NuFileLoadBuffer(filename, src, 0x40000);
 
     for (i = 0; i < width * height * 4; i += 4) {
-        int src_off = (i & ((width - 1) * 4)) * 2 + (i / (width * 4)) * width * 16;
-        int r = src[src_off + 2];
-        int g = src[src_off + 1];
-        int b = src[src_off];
-        int dr = r - src[src_off + 6];
-        int dg = g - src[src_off + 5];
-        int db = b - src[src_off + 4];
-        int max_diff = 0;
-        int best_off = src_off;
-        int diff;
+        src_off = (i & ((width - 1) * 4)) * 2 + (i / (width * 4)) * width * 16;
+        r = src[src_off + 2];
+        g = src[src_off + 1];
+        b = src[src_off];
 
-        diff = dr * dr + dg * dg + db * db;
-        if (diff > max_diff) {
-            max_diff = diff;
-            best_off = src_off + 4;
-        }
-        diff = abs((r - src[src_off + width * 8 + 2]) +
-                   (g - src[src_off + width * 8 + 1]) +
-                   (b - src[src_off + width * 8]));
-        if (diff > max_diff) {
-            max_diff = diff;
-            best_off = src_off + width * 8;
-        }
-
+        /* The original compares squared RGB distance to the right with
+         * absolute brightness change below. It discards the comparison
+         * and copies the top left sample to both buffers. */
+        a = RAW_UNIT_ALPHA;
         dst[i + 3] = b;
-        dst[i] = 128;
+        dst[i] = a;
         dst[i + 1] = r;
         dst[i + 2] = g;
         tmp[i + 3] = b;
-        tmp[i] = 128;
+        tmp[i] = a;
         tmp[i + 1] = r;
         tmp[i + 2] = g;
         CheckRandomTable();
     }
 
+    /* Sharpen each sample relative to the mean of its 2 by 2 block. */
     for (i = 0; i < width * height * 4; i += 4) {
-        int src_off = (i & ((width - 1) * 4)) * 2 + (i / (width * 4)) * width * 16;
-        int avg_r, avg_g, avg_b;
-        int dr, dg, db;
+        src_off = (i & ((width - 1) * 4)) * 2 + (i / (width * 4)) * width * 16;
 
-        avg_r = src[src_off + 2];
-        avg_r += src[src_off + 6];
-        avg_r += src[src_off + width * 8 + 2];
-        avg_r += src[src_off + width * 8 + 6];
-        avg_r /= 4;
+        base_r = src[src_off + 2];
+        base_r += src[src_off + 6];
+        base_r += src[src_off + width * 8 + 2];
+        base_r += src[src_off + width * 8 + 6];
+        base_r /= 4;
 
-        avg_g = src[src_off + 1];
-        avg_g += src[src_off + 5];
-        avg_g += src[src_off + width * 8 + 1];
-        avg_g += src[src_off + width * 8 + 5];
-        avg_g /= 4;
+        base_g = src[src_off + 1];
+        base_g += src[src_off + 5];
+        base_g += src[src_off + width * 8 + 1];
+        base_g += src[src_off + width * 8 + 5];
+        base_g /= 4;
 
-        avg_b = src[src_off];
-        avg_b += src[src_off + 4];
-        avg_b += src[src_off + width * 8];
-        avg_b += src[src_off + width * 8 + 4];
-        avg_b /= 4;
+        base_b = src[src_off];
+        base_b += src[src_off + 4];
+        base_b += src[src_off + width * 8];
+        base_b += src[src_off + width * 8 + 4];
+        base_b /= 4;
 
-        dr = ((src[src_off + 2] - avg_r) * 200) >> 7;
-        dg = ((src[src_off + 1] - avg_g) * 200) >> 7;
-        db = ((src[src_off] - avg_b) * 200) >> 7;
-        if (abs(dr) > 48 || abs(dg) > 48 || abs(db) > 48) {
-            dr += avg_r;
-            dg += avg_g;
-            db += avg_b;
-            if (db > 255) {
-                db = 255;
+        r = ((src[src_off + 2] - base_r) * RAW_SHARPEN_GAIN) >> 7;
+        g = ((src[src_off + 1] - base_g) * RAW_SHARPEN_GAIN) >> 7;
+        b = ((src[src_off] - base_b) * RAW_SHARPEN_GAIN) >> 7;
+        if (abs(r) > RAW_SHARPEN_TOP_LEFT || abs(g) > RAW_SHARPEN_TOP_LEFT || abs(b) > RAW_SHARPEN_TOP_LEFT) {
+            r += base_r;
+            g += base_g;
+            b += base_b;
+            if (b > 255) {
+                b = 255;
             }
-            if (dr > 255) {
-                dr = 255;
+            if (r > 255) {
+                r = 255;
             }
-            if (dg > 255) {
-                dg = 255;
+            if (g > 255) {
+                g = 255;
             }
-            if (dr < 0) {
-                dr = 0;
+            if (r < 0) {
+                r = 0;
             }
-            if (dg < 0) {
-                dg = 0;
+            if (g < 0) {
+                g = 0;
             }
-            if (db < 0) {
-                db = 0;
+            if (b < 0) {
+                b = 0;
             }
-            src[src_off + 2] = dr;
-            src[src_off + 1] = dg;
-            src[src_off] = db;
+            src[src_off + 2] = r;
+            src[src_off + 1] = g;
+            src[src_off] = b;
         }
 
-        dr = ((src[src_off + 6] - avg_r) * 200) >> 7;
-        dg = ((src[src_off + 5] - avg_g) * 200) >> 7;
-        db = ((src[src_off + 4] - avg_b) * 200) >> 7;
-        if (abs(dr) > 32 || abs(dg) > 32 || abs(db) > 32) {
-            dr += avg_r;
-            dg += avg_g;
-            db += avg_b;
-            if (db > 255) {
-                db = 255;
+        r = ((src[src_off + 6] - base_r) * RAW_SHARPEN_GAIN) >> 7;
+        g = ((src[src_off + 5] - base_g) * RAW_SHARPEN_GAIN) >> 7;
+        b = ((src[src_off + 4] - base_b) * RAW_SHARPEN_GAIN) >> 7;
+        if (abs(r) > RAW_SHARPEN_LIMIT || abs(g) > RAW_SHARPEN_LIMIT || abs(b) > RAW_SHARPEN_LIMIT) {
+            r += base_r;
+            g += base_g;
+            b += base_b;
+            if (b > 255) {
+                b = 255;
             }
-            if (dr > 255) {
-                dr = 255;
+            if (r > 255) {
+                r = 255;
             }
-            if (dg > 255) {
-                dg = 255;
+            if (g > 255) {
+                g = 255;
             }
-            if (dr < 0) {
-                dr = 0;
+            if (r < 0) {
+                r = 0;
             }
-            if (dg < 0) {
-                dg = 0;
+            if (g < 0) {
+                g = 0;
             }
-            if (db < 0) {
-                db = 0;
+            if (b < 0) {
+                b = 0;
             }
-            src[src_off + 4] = db;
-            src[src_off + 6] = dr;
-            src[src_off + 5] = dg;
+            src[src_off + 4] = b;
+            src[src_off + 6] = r;
+            src[src_off + 5] = g;
         }
 
-        dr = ((src[src_off + width * 8 + 2] - avg_r) * 200) >> 7;
-        dg = ((src[src_off + width * 8 + 1] - avg_g) * 200) >> 7;
-        db = ((src[src_off + width * 8] - avg_b) * 200) >> 7;
-        if (abs(dr) > 32 || abs(dg) > 32 || abs(db) > 32) {
-            dr += avg_r;
-            dg += avg_g;
-            db += avg_b;
-            if (dg > 255) {
-                dg = 255;
+        r = ((src[src_off + width * 8 + 2] - base_r) * RAW_SHARPEN_GAIN) >> 7;
+        g = ((src[src_off + width * 8 + 1] - base_g) * RAW_SHARPEN_GAIN) >> 7;
+        b = ((src[src_off + width * 8] - base_b) * RAW_SHARPEN_GAIN) >> 7;
+        if (abs(r) > RAW_SHARPEN_LIMIT || abs(g) > RAW_SHARPEN_LIMIT || abs(b) > RAW_SHARPEN_LIMIT) {
+            r += base_r;
+            g += base_g;
+            b += base_b;
+            if (g > 255) {
+                g = 255;
             }
-            if (dr > 255) {
-                dr = 255;
+            if (r > 255) {
+                r = 255;
             }
-            if (db > 255) {
-                db = 255;
+            if (b > 255) {
+                b = 255;
             }
-            if (dr < 0) {
-                dr = 0;
+            if (r < 0) {
+                r = 0;
             }
-            if (dg < 0) {
-                dg = 0;
+            if (g < 0) {
+                g = 0;
             }
-            if (db < 0) {
-                db = 0;
+            if (b < 0) {
+                b = 0;
             }
-            src[src_off + width * 8 + 2] = dr;
-            src[src_off + width * 8] = db;
-            src[src_off + width * 8 + 1] = dg;
+            src[src_off + width * 8 + 2] = r;
+            src[src_off + width * 8] = b;
+            src[src_off + width * 8 + 1] = g;
         }
 
-        dr = ((src[src_off + width * 8 + 6] - avg_r) * 200) >> 7;
-        dg = ((src[src_off + width * 8 + 5] - avg_g) * 200) >> 7;
-        db = ((src[src_off + width * 8 + 4] - avg_b) * 200) >> 7;
-        if (abs(dr) > 32 || abs(dg) > 32 || abs(db) > 32) {
-            dr += avg_r;
-            dg += avg_g;
-            db += avg_b;
-            if (dg > 255) {
-                dg = 255;
+        r = ((src[src_off + width * 8 + 6] - base_r) * RAW_SHARPEN_GAIN) >> 7;
+        g = ((src[src_off + width * 8 + 5] - base_g) * RAW_SHARPEN_GAIN) >> 7;
+        b = ((src[src_off + width * 8 + 4] - base_b) * RAW_SHARPEN_GAIN) >> 7;
+        if (abs(r) > RAW_SHARPEN_LIMIT || abs(g) > RAW_SHARPEN_LIMIT || abs(b) > RAW_SHARPEN_LIMIT) {
+            r += base_r;
+            g += base_g;
+            b += base_b;
+            if (g > 255) {
+                g = 255;
             }
-            if (dr > 255) {
-                dr = 255;
+            if (r > 255) {
+                r = 255;
             }
-            if (db > 255) {
-                db = 255;
+            if (b > 255) {
+                b = 255;
             }
-            if (dr < 0) {
-                dr = 0;
+            if (r < 0) {
+                r = 0;
             }
-            if (dg < 0) {
-                dg = 0;
+            if (g < 0) {
+                g = 0;
             }
-            if (db < 0) {
-                db = 0;
+            if (b < 0) {
+                b = 0;
             }
-            src[src_off + width * 8 + 6] = dr;
-            src[src_off + width * 8 + 4] = db;
-            src[src_off + width * 8 + 5] = dg;
+            src[src_off + width * 8 + 6] = r;
+            src[src_off + width * 8 + 4] = b;
+            src[src_off + width * 8 + 5] = g;
         }
     }
 
     if (highstate == 0) {
-        int x, y;
-
-        for (i = 0; i < 128; i++) {
+        /* Adjust alpha using the largest error at the three interpolated samples. */
+        for (i = 0; i < RAW_FIT_PASSES; i++) {
             for (y = 0; y < height; y++) {
                 for (x = 0; x < width; x++) {
-                    int src_off = x * 8 + y * width * 16;
-                    int a = dst[(x + y * width) * 4];
-                    int cr = (dst[(x + y * width) * 4 + 1] * a) >> 7;
-                    int cg = (dst[(x + y * width) * 4 + 2] * a) >> 7;
-                    int cb = (dst[(x + y * width) * 4 + 3] * a) >> 7;
-                    int best_off = src_off + 4;
-                    int target_sum, est_sum, err;
-                    int target2, est2, err2;
-                    int r, g, b;
+                    src_off = x * 8 + y * width * 16;
+                    a = dst[(x + y * width) * 4];
+                    base_r = (dst[(x + y * width) * 4 + 1] * a) >> 7;
+                    base_g = (dst[(x + y * width) * 4 + 2] * a) >> 7;
+                    base_b = (dst[(x + y * width) * 4 + 3] * a) >> 7;
+                    best_off = src_off + 4;
 
-                    target_sum = (src[src_off + 6] + src[src_off + 5] + src[src_off + 4]) * 2;
-                    est_sum = (cr + ((dst[((x + 1) % width + y * width) * 4 + 1] * a) >> 7)) +
-                              (cg + ((dst[((x + 1) % width + y * width) * 4 + 2] * a) >> 7)) +
-                              (cb + ((dst[((x + 1) % width + y * width) * 4 + 3] * a) >> 7));
-                    err = est_sum - target_sum;
+                    r = src[src_off + 6];
+                    g = src[src_off + 5];
+                    b = src[src_off + 4];
+                    target_sum = (r + g + b) * 2;
+                    r = base_r + ((dst[((x + 1) % width + y * width) * 4 + 1] * a) >> 7);
+                    g = base_g + ((dst[((x + 1) % width + y * width) * 4 + 2] * a) >> 7);
+                    b = base_b + ((dst[((x + 1) % width + y * width) * 4 + 3] * a) >> 7);
+                    est_sum = r + g + b;
+                    worst_error = est_sum - target_sum;
 
-                    est2 = (cr + ((dst[(x + ((y + 1) % height) * width) * 4 + 1] * a) >> 7)) +
-                           (cg + ((dst[(x + ((y + 1) % height) * width) * 4 + 2] * a) >> 7)) +
-                           (cb + ((dst[(x + ((y + 1) % height) * width) * 4 + 3] * a) >> 7));
-                    target2 = (src[src_off + width * 8 + 2] + src[src_off + width * 8 + 1] + src[src_off + width * 8]) * 2;
-                    err2 = est2 - target2;
-                    if (abs(err2) > abs(err)) {
+                    r = src[src_off + width * 8 + 2];
+                    g = src[src_off + width * 8 + 1];
+                    b = src[src_off + width * 8];
+                    target = (r + g + b) * 2;
+                    r = base_r + ((dst[(x + ((y + 1) % height) * width) * 4 + 1] * a) >> 7);
+                    g = base_g + ((dst[(x + ((y + 1) % height) * width) * 4 + 2] * a) >> 7);
+                    b = base_b + ((dst[(x + ((y + 1) % height) * width) * 4 + 3] * a) >> 7);
+                    estimate = r + g + b;
+                    diff = estimate - target;
+                    if (abs(diff) > abs(worst_error)) {
                         best_off = src_off + width * 8;
-                        est_sum = est2;
-                        target_sum = target2;
-                        err = err2;
+                        est_sum = estimate;
+                        target_sum = target;
+                        worst_error = diff;
                     }
 
-                    est2 = (cr + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 1] * a) >> 7)) +
-                           (cg + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 2] * a) >> 7)) +
-                           (cb + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 3] * a) >> 7));
-                    target2 = (src[src_off + width * 8 + 6] + src[src_off + width * 8 + 5] + src[src_off + width * 8 + 4]) * 2;
-                    err2 = est2 - target2;
-                    if (abs(err2) > abs(err)) {
-                        best_off = src_off + width * 8 + 4;
-                        est_sum = est2;
-                        target_sum = target2;
-                        err = err2;
+                    r = src[src_off + width * 8 + 6];
+                    g = src[src_off + width * 8 + 5];
+                    b = src[src_off + width * 8 + 4];
+                    target = (r + g + b) * 2;
+                    r = base_r + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 1] * a) >> 7);
+                    g = base_g + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 2] * a) >> 7);
+                    b = base_b + ((dst[((x + 1) % width + ((y + 1) % height) * width) * 4 + 3] * a) >> 7);
+                    estimate = r + g + b;
+                    diff = estimate - target;
+                    if (abs(diff) > abs(worst_error)) {
+                        best_off = src_off + (width * 8 + 4);
+                        est_sum = estimate;
+                        target_sum = target;
+                        worst_error = diff;
                     }
 
                     if (est_sum < target_sum) {
-                        a += 16;
+                        a += RAW_ALPHA_STEP;
                     }
                     if (est_sum > target_sum) {
-                        a -= 16;
+                        a -= RAW_ALPHA_STEP;
                     }
 
-                    if (abs(err) > 64 && i > 64 && i < 100) {
+                    if (abs(worst_error) > RAW_COLOUR_ERROR_LIMIT &&
+                        i >= RAW_FIRST_COLOUR_PASS && i <= RAW_LAST_COLOUR_PASS) {
                         int tr = tmp[(x + y * width) * 4 + 1];
                         int tg = tmp[(x + y * width) * 4 + 2];
                         int tb = tmp[(x + y * width) * 4 + 3];
-                        int sr = src[best_off + 2];
-                        int sg = src[best_off + 1];
-                        int sb = src[best_off];
 
-                        tr += (sr - tr) / 2;
-                        tg += (sg - tg) / 2;
-                        tb += (sb - tb) / 2;
+                        r = src[best_off + 2];
+                        g = src[best_off + 1];
+                        b = src[best_off];
+
+                        tr += (r - tr) / 2;
+                        tg += (g - tg) / 2;
+                        tb += (b - tb) / 2;
                         tmp[(x + y * width) * 4 + 3] = tb;
                         tmp[(x + y * width) * 4 + 1] = tr;
                         tmp[(x + y * width) * 4 + 2] = tg;
                     }
 
-                    if (a < 128) {
-                        a -= 8;
-                        if (a < 56) {
-                            a = 56;
+                    if (a < RAW_UNIT_ALPHA) {
+                        a -= RAW_ALPHA_RETRY_STEP;
+                        if (a < RAW_MIN_ALPHA - RAW_ALPHA_RETRY_STEP) {
+                            a = RAW_MIN_ALPHA - RAW_ALPHA_RETRY_STEP;
                         }
                         do {
-                            a += 8;
+                            a += RAW_ALPHA_RETRY_STEP;
                             b = (tmp[(x + y * width) * 4 + 3] << 7) / a;
                             r = (tmp[(x + y * width) * 4 + 1] << 7) / a;
                             g = (tmp[(x + y * width) * 4 + 2] << 7) / a;
-                        } while (b > 300 || g > 300 || r > 300);
+                        } while (b > RAW_FIT_LIMIT || g > RAW_FIT_LIMIT || r > RAW_FIT_LIMIT);
                         if (b > 255) {
                             b = 255;
                         }
@@ -546,7 +569,7 @@ NUMTL *CreateAlphaBlendTexturewhNoise_32(char *filename, int uvmode, int alpha, 
     int old_overbrighten;
 
     BallsInitWarn();
-    pixels = ballsbase;
+    pixels = (unsigned char *)ballsbase;
     NuFileLoadBuffer(filename, pixels, 0x40000);
 
     for (i = 0; i < width * height * 4; i += 4) {
@@ -555,21 +578,13 @@ NUMTL *CreateAlphaBlendTexturewhNoise_32(char *filename, int uvmode, int alpha, 
         unsigned int c2 = pixels[i + 2];
         unsigned int a = (*randtab_ptr++ & 1) * 127 + 128;
 
-        if (a > 255) {
-            a = 255;
-        }
+        a = MIN(255, a);
         c0 = (c0 << 7) / a;
-        if (c0 > 255) {
-            c0 = 255;
-        }
+        c0 = MIN(255, c0);
         c1 = (c1 << 7) / a;
-        if (c1 > 255) {
-            c1 = 255;
-        }
+        c1 = MIN(255, c1);
         c2 = (c2 << 7) / a;
-        if (c2 > 255) {
-            c2 = 255;
-        }
+        c2 = MIN(255, c2);
         pixels[i] = a;
         pixels[i + 3] = c0;
         pixels[i + 2] = c1;
@@ -603,16 +618,15 @@ NUMTL *CreateAlphaBlendTexturewhNoise_32(char *filename, int uvmode, int alpha, 
     return mtl;
 }
 
-/* Sets the scratch buffer for .raw texture loading from a VARIPTR cursor, or
- * disables .raw loading when buff is NULL. */
-void SetBalls(VARIPTR *buff)
+/* Reserves the raw texture buffer and advances the cursor. NULL disables loading. */
+void SetBalls(char **buff)
 {
     if (buff == NULL) {
         balls_up = 1;
-    } else {
-        ballsbase = buff->voidptr;
-        buff->voidptr = (char *)buff->voidptr + 0x80000;
+        return;
     }
+    ballsbase = *buff;
+    *buff += RAW_BUFFER_SIZE;
 }
 
 /* Loads a bitmap texture, creates a subtractive-blended material for it, and

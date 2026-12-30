@@ -7,16 +7,31 @@
 #define EDUI_FMAX(a, b) ((a) > (b) ? (a) : (b))
 #define EDUI_FMIN(a, b) ((a) < (b) ? (a) : (b))
 
-NUMTL *uimtls[4];
-int item_width;
-int ui_bgmtl = 0; /* guess */
-float cliph = 0.0f; /* guess */
-float clips = 0.0f; /* guess */
-float clipv = 0.0f; /* guess */
-float clipg = 0.0f; /* guess */
-char *textcaps[4] = { "0123456789", "ABCDEFGHIJ", "KLMNOPQRST", "UVWXYZ_ .-" }; /* guess */
-char *textlow[4] = { "0123456789", "abcdefghij", "klmnopqrst", "uvwxyz_ .-" }; /* guess */
-char *textrow[4];
+/* Our names for the item types written by the constructors below. */
+#define EDUI_SEL                 0
+#define EDUI_TEXT_PICK           1
+#define EDUI_CHECK               2
+#define EDUI_TOGGLE              3
+#define EDUI_SLIDER              6
+#define EDUI_GRAD_PICK           7
+#define EDUI_GREY_GRAD_PICK      8
+#define EDUI_DATA_GRAD_PICK      9
+#define EDUI_COLOUR_PICK         10
+#define EDUI_GREY_PICK           11
+#define EDUI_TEXTURE_PICK        12
+#define EDUI_COLOUR_SLIDER       13
+
+/* Guess of five slots from the distance to item_width. Four are initialized here. */
+static NUMTL *uimtls[5];
+static int item_width;
+int ui_bgmtl = 0;
+static float cliph = 0.0f;
+static float clips = 0.0f;
+static float clipv = 0.0f;
+static float clipg = 0.0f;
+static char *textcaps[4] = { "1234567890", "QWERTYUIOP", "ASDFGHJKL_", "ZXCVBNM<>?" };
+static char *textlow[4] = { "1234567890", "qwertyuiop", "asdfghjkl_", "zxcvbnm<>?" };
+static char *textrow[4];
 EdUIItem *edui_last_item = NULL;
 
 /* Converts an HSV colour (h in [0, 360], s and v in [0, 1]) to RGB. */
@@ -110,6 +125,8 @@ static inline void RGBtoHSV(float r, float g, float b, float *h, float *s, float
     }
 }
 
+/* Menu and item helpers precede the renderers and callbacks that inline them. */
+
 /* Allocates and initializes a menu with its geometry, font, cancel callback, and optional title string. */
 EdUIMenu *eduiMenuCreate(int x, int y, int w, int h, NUFNT *font, EdUIMenuCancelFn *cancelCb, char *title)
 {
@@ -140,12 +157,15 @@ EdUIMenu *eduiMenuCreate(int x, int y, int w, int h, NUFNT *font, EdUIMenuCancel
 /* Attaches a child menu to the end of a parent menu's child chain; returns 1 on success or 0 if already attached. */
 int eduiMenuAttach(EdUIMenu *parent, EdUIMenu *child)
 {
+    EdUIMenu *last;
+
     if (child->parent == NULL) {
-        while (parent->child != NULL) {
-            parent = parent->child;
+        last = parent;
+        while (last->child != NULL) {
+            last = last->child;
         }
-        child->parent = parent;
-        parent->child = child;
+        child->parent = last;
+        last->child = child;
         return 1;
     }
     return 0;
@@ -168,20 +188,17 @@ int eduiMenuDetach(EdUIMenu *menu)
 /* Appends an item to a menu's doubly linked list, resets the visible scroll start, and records it as edui_last_item. */
 EdUIItem *eduiMenuAddItem(EdUIMenu *menu, EdUIItem *item)
 {
-    EdUIItem *tail;
-
-    tail = menu->tail;
-    if (tail != NULL) {
-        tail->succ = item;
+    if (menu->tail != NULL) {
+        menu->tail->succ = item;
     } else {
         menu->items = item;
     }
-    menu->sel = menu->items;
-    menu->tail = item;
-    edui_last_item = item;
-    item->prev = tail;
-    menu->pad10 = NULL;
+    item->prev = menu->tail;
     item->succ = NULL;
+    menu->tail = item;
+    menu->sel = menu->items;
+    edui_last_item = item;
+    menu->last_visible = NULL;
     return item;
 }
 
@@ -190,6 +207,7 @@ void eduiMenuFitWidth(EdUIMenu *menu, int margin)
 {
     EdUIItem *item;
     int maxw;
+    /* With no title and a textless first label, the original can leave w unset. */
     int w;
     int h;
 
@@ -204,12 +222,12 @@ void eduiMenuFitWidth(EdUIMenu *menu, int margin)
     }
     while (item != NULL) {
         switch (item->type) {
-        case 1:
+        case EDUI_TEXT_PICK:
             h = EDUI_FONT_H;
             w = h * 10;
             break;
-        case 2:
-        case 3:
+        case EDUI_CHECK:
+        case EDUI_TOGGLE:
             if (item->text != NULL) {
                 h = EDUI_FONT_H;
                 w = (NuFntPrintLen(item->text) >> 4) + h;
@@ -248,19 +266,19 @@ int eduiItemSetText(EdUIItem *item, char *text)
 }
 
 /* Allocates and initializes a selectable menu item (type 0) with its colours, callbacks, and label text. */
-EdUIItem *eduiItemSelCreate(void *data, EdUIColours *colours, int flags, int param, EdUIItemCbFn *cb, char *text)
+EdUIItem *eduiItemSelCreate(unsigned int data, EdUIColours *colours, int flags, int param, EdUIItemCbFn *cb, char *text)
 {
     EdUISel *sel;
 
     sel = NuMemAllocFn(sizeof(EdUISel), EDUI_FILE, 0x27f);
     if (sel != NULL) {
         memset(sel, 0, sizeof(EdUISel));
-        sel->hdr.type = 0;
+        sel->hdr.type = EDUI_SEL;
         sel->hdr.data = data;
         sel->hdr.colours = *colours;
         sel->hdr.align = FNT_CENTRE;
         sel->hdr.flags = flags;
-        sel->hdr.pad14 = param;
+        sel->hdr.group = param;
         sel->hdr.process = eduicbProcessSel;
         sel->hdr.render = eduicbRenderSel;
         sel->hdr.destroy = eduicbItemDestroy;
@@ -276,37 +294,9 @@ EdUIItem *eduiItemSelWithClipColourCreate(void *data, EdUIColours *colours, int 
 {
     EdUIItem *item;
 
-    item = eduiItemSelCreate(data, colours, flags, param, cb, text);
+    item = eduiItemSelCreate((unsigned int)data, colours, flags, param, cb, text);
     if (item != NULL) {
         item->render = eduicbRenderSelWithClipColour;
-    }
-    return item;
-}
-
-/* Allocates and initializes a checkbox menu item (type 2). */
-EdUIItem *eduiItemCheckCreate(void *data, EdUIColours *colours, int state, int param, EdUIItemCbFn *cb, char *text)
-{
-    EdUIItem *item;
-
-    item = eduiItemSelCreate(data, colours, state, param, cb, text);
-    if (item != NULL) {
-        item->process = eduicbProcessSel;
-        item->type = 2;
-        item->render = eduicbRenderCheck;
-    }
-    return item;
-}
-
-/* Allocates and initializes a toggle menu item (type 3). */
-EdUIItem *eduiItemToggleCreate(void *data, EdUIColours *colours, int state, int param, EdUIItemCbFn *cb, char *text)
-{
-    EdUIItem *item;
-
-    item = eduiItemSelCreate(data, colours, state, param, cb, text);
-    if (item != NULL) {
-        item->process = eduicbProcessSel;
-        item->type = 3;
-        item->render = eduicbRenderCheck;
     }
     return item;
 }
@@ -386,7 +376,7 @@ void eduiDrawDisabled(EdUIItem *item, int x, int y, int w, int h)
 }
 
 /* Renders a selectable menu item with its background rectangle and aligned label text. */
-int eduicbRenderSel(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderSel(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     int h;
     int yoff;
@@ -413,7 +403,7 @@ int eduicbRenderSel(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
 }
 
 /* Renders a selectable menu item together with a preview swatch of the clipboard colour or grey value. */
-int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     NUCOLOUR32 cols[4];
     float r;
@@ -421,7 +411,6 @@ int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, 
     float b;
     int h;
     int yoff;
-    NUCOLOUR32 col;
 
     h = EDUI_FONT_H;
     item->x = x;
@@ -430,27 +419,24 @@ int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, 
     NuRndrRect2di(x << 4, y << 3, w << 4, h << 3, item->colours.bg[item->flags], uimtls[ui_bgmtl]);
     NuFntSetPen(item->colours.fg[item->flags]);
     NuFntPrintEx(((x << 1) + w) << 3, (y << 3) + yoff, FNT_CENTRE, item->text);
-    if (item->type == 7) {
+    if (item->type == EDUI_GRAD_PICK) {
         HSVtoRGB(cliph, clips, clipv, &r, &g, &b);
     } else {
-        r = clipg;
-        g = clipg;
-        b = clipg;
+        b = g = r = clipg;
     }
-    col = 0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
-    cols[0] = col;
-    cols[1] = col;
-    cols[2] = col;
-    cols[3] = col;
+    cols[1] = cols[3] = cols[0] = cols[2] =
+        0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
     NuRndrGradRect2di(((x + w) - 45) << 4, y << 3, 40 << 4, h << 3, cols, uimtls[ui_bgmtl]);
     return h;
 }
 
 /* Renders a checkbox menu item with its label and a filled or outlined checkmark. */
-int eduicbRenderCheck(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderCheck(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     int h;
     int yoff;
+    int x0;
+    int y0;
     int x1;
     int y1;
 
@@ -462,53 +448,38 @@ int eduicbRenderCheck(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
     NuFntSetPen(item->colours.fg[0]);
     NuFntPrintEx(x << 4, (y << 3) + yoff, FNT_LEFT, item->text);
 
-    x = ((x + w - h) << 4) - 16;
-    y <<= 3;
-    y += 16;
-    x1 = x + ((h - 2) << 4) - 16;
-    y1 = y + ((h - 2) << 3) - 8;
+    x0 = x + w - h;
+    y0 = y + 2;
+    x0 = (x0 << 4) - 16;
+    y0 <<= 3;
+    x1 = x0 + ((h - 2) << 4) - 16;
+    y1 = y0 + ((h - 2) << 3) - 8;
 
     if (item->flags != 0) {
         int pts[10];
-        int xm;
-        int ym;
-        int xm2;
-        int ym2;
 
-        ym = (y + y1) >> 1;
-        xm = (x + x1) >> 1;
-        ym2 = (ym + y1) >> 1;
-        xm2 = (x + xm) >> 1;
-        pts[0] = x;
-        pts[1] = ym;
-        pts[2] = xm2;
-        pts[3] = ym2;
-        pts[4] = xm2;
+        pts[0] = x0;
+        pts[1] = (y0 + y1) >> 1;
+        pts[2] = (x0 + ((x0 + x1) >> 1)) >> 1;
+        pts[3] = (pts[1] + y1) >> 1;
+        pts[4] = pts[2];
         pts[5] = y1;
         pts[6] = x1;
-        pts[7] = y;
+        pts[7] = y0;
         NuRndrTriStrip2di(pts, NULL, 4, item->colours.fg[0], uimtls[0]);
     } else {
         int pts[10];
-        int xm;
-        int ym;
-        int xm2;
-        int ym2;
 
-        ym = (y + y1) >> 1;
-        xm = (x + x1) >> 1;
-        ym2 = (ym + y1) >> 1;
-        xm2 = (x + xm) >> 1;
-        pts[0] = x;
-        pts[1] = ym;
-        pts[2] = xm2;
-        pts[3] = ym2;
+        pts[0] = x0;
+        pts[1] = (y0 + y1) >> 1;
+        pts[2] = (x0 + ((x0 + x1) >> 1)) >> 1;
+        pts[3] = (pts[1] + y1) >> 1;
         pts[4] = x1;
-        pts[5] = y;
-        pts[6] = xm2;
+        pts[5] = y0;
+        pts[6] = pts[2];
         pts[7] = y1;
-        pts[8] = x;
-        pts[9] = ym;
+        pts[8] = x0;
+        pts[9] = pts[1];
         NuRndrLineStrip2di(pts, NULL, 5, item->colours.fg[0], uimtls[0]);
     }
     return h;
@@ -522,14 +493,14 @@ EdUIItem *eduiItemTextPickCreate(void *data, EdUIColours *colours, EdUITextPickC
     tp = NuMemAllocFn(sizeof(EdUITextPick), EDUI_FILE, 0x37a);
     if (tp != NULL) {
         memset(tp, 0, sizeof(EdUITextPick));
-        tp->hdr.data = data;
-        tp->hdr.type = 1;
+        tp->hdr.data = (unsigned int)data;
+        tp->hdr.type = EDUI_TEXT_PICK;
         tp->hdr.colours = *colours;
         tp->hdr.align = FNT_CENTRE;
         tp->hdr.process = eduicbProcessTextPick;
         tp->hdr.render = eduicbRenderTextPick;
         tp->hdr.destroy = eduicbItemDestroy;
-        tp->hdr.pad14 = 0;
+        tp->hdr.group = 0;
         eduiItemSetText((EdUIItem *)tp, text);
         tp->max_len = 255;
         tp->cb = cb;
@@ -555,30 +526,32 @@ void tpentOnEnter(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)
     eduiMenuDestroy(menu);
 }
 
-/* Creates and attaches the popup text-entry submenu for editing a text-picker item's string.
- * guess: the 16-byte colours initializer at 0x0047ab88 and empty string at 0x0047aba8 are not in the listing. */
+/* Creates and attaches the popup text-entry submenu for editing a text-picker item's string. */
 void eduiAddTextPickEnt(EdUIMenu *menu, EdUIItem *item)
 {
     static EdUIMenu *tpent;
-    EdUIColours colours = { 0x80ffffff, 0x80ffff00, 0x80808080, 0x80404040 }; /* guess */
+    EdUIColours colours = { { 0x80000000, 0x80ff0000 }, { 0x80808080, 0x80404040 } };
     EdUITextPick *src;
     EdUITextPick *tp;
+    EdUIItem *hdr;
 
     src = (EdUITextPick *)item;
-    tpent = eduiMenuCreate(item->x + 10, item->y + 10, 180, 50, menu->font, NULL, "Enter Text");
+    hdr = &src->hdr;
+    tpent = eduiMenuCreate(hdr->x + 10, hdr->y + 10, 180, 50, menu->font, NULL, "Enter Text");
     if (tpent != NULL) {
-        tp = (EdUITextPick *)eduiMenuAddItem(tpent, eduiItemTextPickCreate(item, &colours, tpentOnEnter, ""));
+        tp = (EdUITextPick *)eduiItemTextPickCreate(src, &colours, tpentOnEnter, "");
+        eduiMenuAddItem(tpent, (EdUIItem *)tp);
         eduiMenuAttach(menu, tpent);
-        tp->hdr.colours = item->colours;
+        tp->hdr.colours = hdr->colours;
         NuStrCpy(tp->buf, src->buf);
-        tp->active = 1;
         tp->max_len = src->max_len;
+        tp->active = 1;
         eduiMenuFitWidth(tpent, 8);
     }
 }
 
 /* Handles pad input for a text-picker item, either opening its popup editor or navigating the character grid. */
-int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUITextPick *tp;
 
@@ -677,7 +650,7 @@ int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
         }
 
         if (pad->paddata_db & SCE_PADRdown) {
-            char ch[2] = " "; /* guess: initial placeholder char at 0x0047abb0 */
+            char ch[2] = " ";
 
             if (NuStrLen(tp->buf) < tp->max_len) {
                 ch[0] = textrow[tp->cur_y][tp->cur_x];
@@ -721,14 +694,13 @@ int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
     }
 }
 
-/* Renders a text-picker item as either an active 4x10 character grid with input buffer or a two-line label and value.
- * guess: the 2-byte char initializer at 0x0047abb8 is not in the listing. */
-int eduicbRenderTextPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+/* Renders a text-picker item as either an active 4x10 character grid with input buffer or a two-line label and value. */
+int eduicbRenderTextPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     EdUITextPick *tp;
     int h;
     int yoff;
-    char ch[2] = " "; /* guess */
+    char ch[2] = "0";
 
     tp = (EdUITextPick *)item;
     h = EDUI_FONT_H;
@@ -821,12 +793,12 @@ void cbgpcfgCopy(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)
 
     gp = (EdUIGradPick *)item->data;
     if (gp->cur != NULL) {
-        if (item->type == 7) {
+        if (item->type == EDUI_GRAD_PICK) {
             cliph = gp->cur->h;
             clips = gp->cur->s;
             clipv = gp->cur->v;
         }
-        if (item->type == 8) {
+        if (item->type == EDUI_GREY_GRAD_PICK) {
             clipg = gp->cur->v;
         }
         if (gp->cb_copy != NULL) {
@@ -844,10 +816,10 @@ void cbgpcfgPaste(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)
 
     gp = (EdUIGradPick *)item->data;
     if (gp->cur != NULL) {
-        if (item->type == 7) {
+        if (item->type == EDUI_GRAD_PICK) {
             eduiGradStageSetHSV(gp->cur, cliph, clips, clipv);
         }
-        if (item->type == 8) {
+        if (item->type == EDUI_GREY_GRAD_PICK) {
             eduiGradStageSetHSV(gp->cur, 0.0f, 0.0f, clipg);
         }
         if (gp->cb_paste != NULL) {
@@ -865,7 +837,7 @@ void cbgpcfgCPPress(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)
 
     gp = (EdUIGradPick *)item->data;
     if (gp->cur != NULL) {
-        if (item->type == 10 || item->type == 11) {
+        if (item->type == EDUI_COLOUR_PICK || item->type == EDUI_GREY_PICK) {
             EdUIColourPick *cp;
 
             cp = (EdUIColourPick *)item;
@@ -885,12 +857,11 @@ void eduicbPickCFGCancel(EdUIMenu *menu)
     eduiMenuDestroy(menu);
 }
 
-/* Creates and attaches the gradient-picker configuration popup menu with edit/colour, add, delete, copy, and paste actions.
- * guess: the 16-byte colours initializer at 0x0047ab88 is not in the listing. */
+/* Creates and attaches the gradient-picker configuration popup menu with edit/colour, add, delete, copy, and paste actions. */
 void eduiAddGradPickCFG(EdUIMenu *menu, EdUIItem *item)
 {
     static EdUIMenu *gpcfg;
-    EdUIColours colours = { 0x80ffffff, 0x80ffff00, 0x80808080, 0x80404040 }; /* guess */
+    EdUIColours colours = { { 0x80000000, 0x80ff0000 }, { 0x80808080, 0x80404040 } };
     EdUIGradPick *gp;
     EdUIItem *newitem;
 
@@ -898,27 +869,27 @@ void eduiAddGradPickCFG(EdUIMenu *menu, EdUIItem *item)
     gpcfg = eduiMenuCreate(item->x + 10, item->y + 10, 180, 250, menu->font, eduicbPickCFGCancel, "GradPick Adjust");
     if (gpcfg != NULL) {
         switch (item->type) {
-        case 7:
+        case EDUI_GRAD_PICK:
         default:
             newitem = eduiItemColourPickCreate(item, &colours, cbgpcfgCPPress, "Colourpick");
             if (gp->cur != NULL) {
                 eduiItemColourPickSetHSV(newitem, gp->cur->h, gp->cur->s, gp->cur->v);
             }
             break;
-        case 8:
+        case EDUI_GREY_GRAD_PICK:
             newitem = eduiItemGreyPickCreate(item, &colours, cbgpcfgCPPress, "Colourpick");
             if (gp->cur != NULL) {
                 eduiItemColourPickSetHSV(newitem, gp->cur->h, gp->cur->s, gp->cur->v);
             }
             break;
-        case 9:
-            newitem = eduiItemSelCreate(item, &colours, 0, 0, cbgpcfgCPPress, "Edit");
+        case EDUI_DATA_GRAD_PICK:
+            newitem = eduiItemSelCreate((unsigned int)item, &colours, 0, 0, cbgpcfgCPPress, "Edit");
             break;
         }
         eduiMenuAddItem(gpcfg, newitem);
-        eduiMenuAddItem(gpcfg, eduiItemSelCreate(item, &colours, 0, 0, cbgpcfgAdd, "Add"));
-        eduiMenuAddItem(gpcfg, eduiItemSelCreate(item, &colours, 0, 0, cbgpcfgDel, "Del"));
-        newitem = eduiMenuAddItem(gpcfg, eduiItemSelCreate(item, &colours, 0, 0, cbgpcfgCopy, "Copy"));
+        eduiMenuAddItem(gpcfg, eduiItemSelCreate((unsigned int)item, &colours, 0, 0, cbgpcfgAdd, "Add"));
+        eduiMenuAddItem(gpcfg, eduiItemSelCreate((unsigned int)item, &colours, 0, 0, cbgpcfgDel, "Del"));
+        newitem = eduiMenuAddItem(gpcfg, eduiItemSelCreate((unsigned int)item, &colours, 0, 0, cbgpcfgCopy, "Copy"));
         newitem->type = item->type;
         newitem = eduiMenuAddItem(gpcfg, eduiItemSelWithClipColourCreate(item, &colours, 0, 0, cbgpcfgPaste, "Paste"));
         newitem->type = item->type;
@@ -1067,7 +1038,7 @@ void eduicbItemGradPickDestroy(EdUIMenu *menu, EdUIItem *item)
 }
 
 /* Handles pad input for a gradient-picker item: opens its config popup, selects stops, or slides the selected stop's position. */
-int eduicbProcessGradPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+int eduicbProcessGradPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUIGradPick *gp;
     EdUIGradStage *stage;
@@ -1135,7 +1106,7 @@ int eduicbProcessGradPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
 }
 
 /* Renders a gradient-picker item with its label or active stop position, colour gradient bar, and stop markers. */
-int eduicbRenderGradPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderGradPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     NUCOLOUR32 cols[4];
     EdUIGradPick *gp;
@@ -1203,7 +1174,7 @@ int eduicbRenderGradPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
 }
 
 /* Handles pad input for a colour-picker item: moves the hue/value cursor with the left stick, adjusts saturation with L2/R2, updates RGB, and invokes the callback on Cross. */
-int eduicbProcessColourPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+int eduicbProcessColourPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUIColourPick *cp;
     int dx;
@@ -1276,16 +1247,38 @@ int eduicbProcessColourPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
     return 0;
 }
 
-/* Draws a horizontal [f0, f1] slice of a gradient rectangle, optionally subdivided vertically into steps strips.
- * guess: helper name and exact signature are ours, inferred from inlined calls in eduicbRenderColourPick. */
+/* Draw a horizontal slice of a two-colour gradient. Helper name and signature are guesses. */
+static inline void eduiDrawHGradSlice(int x, int y, int w, int h, float f0, float f1,
+                                      NUCOLOUR32 c0, NUCOLOUR32 c1)
+{
+    NUCOLOUR32 cols[4];
+    int left;
+    int x0;
+    int x1;
+
+    x <<= 4;
+    y <<= 3;
+    w <<= 4;
+    h <<= 3;
+    x0 = (int)((float)w * f0);
+    x1 = (int)((float)w * f1);
+    left = x + x0;
+    cols[0] = cols[2] = c0;
+    cols[1] = cols[3] = c1;
+    NuRndrGradRect2di(left, y, x1 - x0, h, cols, uimtls[ui_bgmtl]);
+}
+
+/* Draw one hue band in vertically interpolated strips. Helper name and signature are guesses. */
 static inline void eduiDrawGradBox(int x, int y, int w, int h, float f0, float f1,
                                    NUCOLOUR32 c0, NUCOLOUR32 c1, NUCOLOUR32 c2, NUCOLOUR32 c3,
                                    int steps)
 {
     RGBA cols[4];
     RGBA stripcols[4];
+    int left;
     int x0;
     int x1;
+    int i;
 
     x <<= 4;
     y <<= 3;
@@ -1297,138 +1290,102 @@ static inline void eduiDrawGradBox(int x, int y, int w, int h, float f0, float f
     cols[3].all = c3;
     x0 = (int)((float)w * f0);
     x1 = (int)((float)w * f1);
-    x += x0;
-    w = x1 - x0;
-    if (steps <= 1) {
-        NuRndrGradRect2di(x, y, w, h, (NUCOLOUR32 *)cols, uimtls[ui_bgmtl]);
-    } else {
-        int i;
-
-        stripcols[0].all = cols[0].all;
-        stripcols[1].all = cols[1].all;
-        for (i = 0; i < steps; i++) {
-            int sy;
-            int sh;
-
-            sy = y + (i * h) / steps;
-            sh = h / steps;
-            stripcols[2].comp.r = cols[0].comp.r + (i * (cols[2].comp.r - cols[0].comp.r)) / steps;
-            stripcols[2].comp.g = cols[0].comp.g + (i * (cols[2].comp.g - cols[0].comp.g)) / steps;
-            stripcols[2].comp.b = cols[0].comp.b + (i * (cols[2].comp.b - cols[0].comp.b)) / steps;
-            stripcols[2].comp.a = cols[0].comp.a + (i * (cols[2].comp.a - cols[0].comp.a)) / steps;
-            stripcols[3].comp.r = cols[1].comp.r + (i * (cols[3].comp.r - cols[1].comp.r)) / steps;
-            stripcols[3].comp.g = cols[1].comp.g + (i * (cols[3].comp.g - cols[1].comp.g)) / steps;
-            stripcols[3].comp.b = cols[1].comp.b + (i * (cols[3].comp.b - cols[1].comp.b)) / steps;
-            stripcols[3].comp.a = cols[1].comp.a + (i * (cols[3].comp.a - cols[1].comp.a)) / steps;
-            NuRndrGradRect2di(x, sy, w, sh, (NUCOLOUR32 *)stripcols, uimtls[ui_bgmtl]);
-            stripcols[0].all = stripcols[2].all;
-            stripcols[1].all = stripcols[3].all;
-        }
+    left = x + x0;
+    stripcols[0].all = cols[0].all;
+    stripcols[1].all = cols[1].all;
+    for (i = 0; i < steps; i++) {
+        stripcols[2].comp.r = cols[0].comp.r + (i * (cols[2].comp.r - cols[0].comp.r)) / steps;
+        stripcols[2].comp.g = cols[0].comp.g + (i * (cols[2].comp.g - cols[0].comp.g)) / steps;
+        stripcols[2].comp.b = cols[0].comp.b + (i * (cols[2].comp.b - cols[0].comp.b)) / steps;
+        stripcols[2].comp.a = cols[0].comp.a + (i * (cols[2].comp.a - cols[0].comp.a)) / steps;
+        stripcols[3].comp.r = cols[1].comp.r + (i * (cols[3].comp.r - cols[1].comp.r)) / steps;
+        stripcols[3].comp.g = cols[1].comp.g + (i * (cols[3].comp.g - cols[1].comp.g)) / steps;
+        stripcols[3].comp.b = cols[1].comp.b + (i * (cols[3].comp.b - cols[1].comp.b)) / steps;
+        stripcols[3].comp.a = cols[1].comp.a + (i * (cols[3].comp.a - cols[1].comp.a)) / steps;
+        NuRndrGradRect2di(left, y + (i * h) / steps, x1 - x0, h / steps, (NUCOLOUR32 *)stripcols, uimtls[ui_bgmtl]);
+        stripcols[0].all = stripcols[2].all;
+        stripcols[1].all = stripcols[3].all;
     }
 }
 
 /* Renders a colour-picker item: a 6-band HSV hue/value gradient with crosshair, a saturation bar with cursor, and a colour preview swatch. */
-int eduicbRenderColourPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderColourPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     EdUIColourPick *cp;
     float r;
     float g;
     float b;
-    int main_h;
-    int bar_h;
-    int bar_y;
+    int h;
+    float cursor_h;
     NUCOLOUR32 col0;
     NUCOLOUR32 col1;
-    NUCOLOUR32 col;
 
     cp = (EdUIColourPick *)item;
     item->x = x;
     item->y = y;
-    main_h = (w * 3) / 4;
+    h = (w * 3) / 4;
 
-    eduiDrawGradBox(x, y, w, main_h, 0.0f / 6.0f, 1.0f / 6.0f, 0x80000000, 0x80000000, 0x800000ff, 0x8000ffff, 8);
-    eduiDrawGradBox(x, y, w, main_h, 1.0f / 6.0f, 2.0f / 6.0f, 0x80000000, 0x80000000, 0x8000ffff, 0x8000ff00, 8);
-    eduiDrawGradBox(x, y, w, main_h, 2.0f / 6.0f, 3.0f / 6.0f, 0x80000000, 0x80000000, 0x8000ff00, 0x80ffff00, 8);
-    eduiDrawGradBox(x, y, w, main_h, 3.0f / 6.0f, 4.0f / 6.0f, 0x80000000, 0x80000000, 0x80ffff00, 0x80ff0000, 8);
-    eduiDrawGradBox(x, y, w, main_h, 4.0f / 6.0f, 5.0f / 6.0f, 0x80000000, 0x80000000, 0x80ff0000, 0x80ff00ff, 8);
-    eduiDrawGradBox(x, y, w, main_h, 5.0f / 6.0f, 6.0f / 6.0f, 0x80000000, 0x80000000, 0x80ff00ff, 0x800000ff, 8);
+    eduiDrawGradBox(x, y, w, h, 0.0f / 6.0f, 1.0f / 6.0f, 0x80000000, 0x80000000, 0x800000ff, 0x8000ffff, 8);
+    eduiDrawGradBox(x, y, w, h, 1.0f / 6.0f, 2.0f / 6.0f, 0x80000000, 0x80000000, 0x8000ffff, 0x8000ff00, 8);
+    eduiDrawGradBox(x, y, w, h, 2.0f / 6.0f, 3.0f / 6.0f, 0x80000000, 0x80000000, 0x8000ff00, 0x80ffff00, 8);
+    eduiDrawGradBox(x, y, w, h, 3.0f / 6.0f, 4.0f / 6.0f, 0x80000000, 0x80000000, 0x80ffff00, 0x80ff0000, 8);
+    eduiDrawGradBox(x, y, w, h, 4.0f / 6.0f, 5.0f / 6.0f, 0x80000000, 0x80000000, 0x80ff0000, 0x80ff00ff, 8);
+    eduiDrawGradBox(x, y, w, h, 5.0f / 6.0f, 6.0f / 6.0f, 0x80000000, 0x80000000, 0x80ff00ff, 0x800000ff, 8);
 
-    NuRndrLine2di(x << 4, (int)(y + (int)(float)main_h * cp->cur_y) << 3,
-                  (x + w - 1) << 4, (int)(y + (float)main_h * cp->cur_y) << 3,
+    /* The first endpoint truncates the floating height before multiplying. */
+    cursor_h = h;
+    NuRndrLine2di(x << 4, (int)(y + (int)cursor_h * cp->cur_y) << 3,
+                  (x + w - 1) << 4, (int)(y + cursor_h * cp->cur_y) << 3,
                   0x80ffffff, uimtls[0]);
     NuRndrLine2di((int)(x + (float)w * cp->cur_x) << 4, y << 3,
-                  (int)(x + (float)w * cp->cur_x) << 4, (y + main_h - 1) << 3,
+                  (int)(x + (float)w * cp->cur_x) << 4, (y + h - 1) << 3,
                   0x80ffffff, uimtls[0]);
 
-    bar_y = y + main_h;
-    bar_h = w / 8;
+    y += h;
+    h = w / 8;
     HSVtoRGB(cp->h, 1.0f, cp->v, &r, &g, &b);
     col1 = 0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
     HSVtoRGB(cp->h, 0.0f, cp->v, &r, &g, &b);
     col0 = 0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
-    eduiDrawGradBox(x, bar_y, w, bar_h, 0.0f, 1.0f, col0, col1, col0, col1, 1);
+    eduiDrawHGradSlice(x, y, w, h, 0.0f, 1.0f, col0, col1);
 
-    NuRndrLine2di((int)((x + 1) + (float)(w - 2) * cp->s) << 4, bar_y << 3,
-                  (int)((x + 1) + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1) - 1) << 3,
+    NuRndrLine2di((int)((x + 1) + (float)(w - 2) * cp->s) << 4, y << 3,
+                  (int)((x + 1) + (float)(w - 2) * cp->s) << 4, (y + (h >> 1) - 1) << 3,
                   0x80ffffff, uimtls[0]);
-    NuRndrLine2di((int)(x + (float)(w - 2) * cp->s) << 4, bar_y << 3,
-                  (int)(x + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1) - 1) << 3,
+    NuRndrLine2di((int)(x + (float)(w - 2) * cp->s) << 4, y << 3,
+                  (int)(x + (float)(w - 2) * cp->s) << 4, (y + (h >> 1) - 1) << 3,
                   0x80ffffff, uimtls[0]);
-    NuRndrLine2di((int)((x - 1) + (float)(w - 2) * cp->s) << 4, bar_y << 3,
-                  (int)((x - 1) + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1) - 1) << 3,
+    NuRndrLine2di((int)((x - 1) + (float)(w - 2) * cp->s) << 4, y << 3,
+                  (int)((x - 1) + (float)(w - 2) * cp->s) << 4, (y + (h >> 1) - 1) << 3,
                   0x80ffffff, uimtls[0]);
-    NuRndrLine2di((int)((x + 1) + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1)) << 3,
-                  (int)((x + 1) + (float)(w - 2) * cp->s) << 4, (bar_y + bar_h - 1) << 3,
+    NuRndrLine2di((int)((x + 1) + (float)(w - 2) * cp->s) << 4, (y + (h >> 1)) << 3,
+                  (int)((x + 1) + (float)(w - 2) * cp->s) << 4, (y + h - 1) << 3,
                   0x80000000, uimtls[0]);
-    NuRndrLine2di((int)(x + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1)) << 3,
-                  (int)(x + (float)(w - 2) * cp->s) << 4, (bar_y + bar_h - 1) << 3,
+    NuRndrLine2di((int)(x + (float)(w - 2) * cp->s) << 4, (y + (h >> 1)) << 3,
+                  (int)(x + (float)(w - 2) * cp->s) << 4, (y + h - 1) << 3,
                   0x80000000, uimtls[0]);
-    NuRndrLine2di((int)((x - 1) + (float)(w - 2) * cp->s) << 4, (bar_y + (bar_h >> 1)) << 3,
-                  (int)((x - 1) + (float)(w - 2) * cp->s) << 4, (bar_y + bar_h - 1) << 3,
+    NuRndrLine2di((int)((x - 1) + (float)(w - 2) * cp->s) << 4, (y + (h >> 1)) << 3,
+                  (int)((x - 1) + (float)(w - 2) * cp->s) << 4, (y + h - 1) << 3,
                   0x80000000, uimtls[0]);
 
+    y += h;
     HSVtoRGB(cp->h, cp->s, cp->v, &r, &g, &b);
-    col = 0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
-    eduiDrawGradBox(x, bar_y + bar_h, w, bar_h, 0.0f, 1.0f, col, col, col, col, 1);
+    col0 = col1 = 0x80000000 + ((int)(b * 255.0f) << 16) + ((int)(g * 255.0f) << 8) + (int)(r * 255.0f);
+    eduiDrawHGradSlice(x, y, w, h, 0.0f, 1.0f, col0, col1);
 
     return w;
 }
 
-/* Draws a horizontal [f0, f1] slice of a single-step gradient rectangle.
- * guess: helper name and signature are ours, inferred from the inlined call in eduicbRenderGreyPick. */
-static inline void eduiDrawGradSlice(int x, int y, int w, int h, float f0, float f1,
-                                     NUCOLOUR32 c0, NUCOLOUR32 c1, NUCOLOUR32 c2, NUCOLOUR32 c3)
-{
-    NUCOLOUR32 cols[4];
-    int x0;
-    int x1;
-
-    x <<= 4;
-    y <<= 3;
-    w <<= 4;
-    h <<= 3;
-    x0 = (int)((float)w * f0);
-    x1 = (int)((float)w * f1);
-    x += x0;
-    w = x1 - x0;
-    cols[0] = c0;
-    cols[1] = c1;
-    cols[2] = c2;
-    cols[3] = c3;
-    NuRndrGradRect2di(x, y, w, h, cols, uimtls[ui_bgmtl]);
-}
-
 /* Renders a grey-picker item as a black-to-white gradient bar with a vertical value cursor. */
-int eduicbRenderGreyPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderGreyPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     EdUIColourPick *cp;
-    int h;
+    int h = w / 4;
 
     cp = (EdUIColourPick *)item;
     item->x = x;
     item->y = y;
-    h = w / 4;
-    eduiDrawGradSlice(x, y, w, h, 0.0f, 1.0f, 0x80000000, 0x80ffffff, 0x80000000, 0x80ffffff);
+    eduiDrawHGradSlice(x, y, w, h, 0.0f, 1.0f, 0x80000000, 0x80ffffff);
 
     NuRndrLine2di((int)((x + 1) + (float)(w - 2) * cp->v) << 4, y << 3,
                   (int)((x + 1) + (float)(w - 2) * cp->v) << 4, (y + (h >> 1) - 1) << 3,
@@ -1453,7 +1410,7 @@ int eduicbRenderGreyPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
 }
 
 /* Handles pad input for a texture UV picker: moves the active UV point with the left stick, zooms with L2/R2, snaps to 1/256 texels on Select, switches corner on Square, and invokes the callback on Cross. */
-int eduicbProcessTexturePick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+int eduicbProcessTexturePick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUITexturePick *tp;
     int dx;
@@ -1531,7 +1488,7 @@ int eduicbProcessTexturePick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
 }
 
 /* Renders a texture UV picker: zoomed texture square, crosshairs for both UV points, and a bottom coordinate readout bar. */
-int eduicbRenderTexturePick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderTexturePick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     EdUITexturePick *tp;
     NUCOLOUR32 linecols[2];
@@ -1604,12 +1561,11 @@ void eduiItemSliderSetFmt(EdUIItem *item, char *fmt)
     NuStrCpy(sl->fmt, fmt);
 }
 
-/* Handles pad input for a slider item: resets to zero on L1+R1, steps by step on L1/R1 with key repeat, or smoothly adjusts with L2/R2 (and fine accelerating control when holding Circle).
- * guess: initial values of dynascale/rep_timer and the double acceleration factor at 0x0047acd0/0x0047acd8 are not fully shown in the listing. */
-int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+/* Handles pad input for a slider item: resets to zero on L1+R1, steps by step on L1/R1 with key repeat, or smoothly adjusts with L2/R2 (and fine accelerating control when holding Circle). */
+int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
-    static float dynascale = (1.0f / 61440.0f) / 100.0f; /* guess */
-    static int rep_timer = 30; /* guess */
+    static float dynascale = 0.0f;
+    static int rep_timer = 30;
     EdUISlider *sl;
     float scale;
 
@@ -1667,7 +1623,7 @@ int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
         if (pad->r_algpad_r != 0) {
             float pos;
 
-            dynascale *= 1.05; /* guess */
+            dynascale *= 1.05;
             pos = sl->pos - ((float)pad->l2_alg * dynascale);
             if (pos < 0.0f) {
                 pos = 0.0f;
@@ -1693,7 +1649,7 @@ int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
         if (pad->r_algpad_r != 0) {
             float pos;
 
-            dynascale *= 1.05; /* guess */
+            dynascale *= 1.05;
             pos = sl->pos + ((float)pad->r2_alg * dynascale);
             if (pos > 1.0f) {
                 pos = 1.0f;
@@ -1722,7 +1678,7 @@ int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
 }
 
 /* Renders a floating-point slider item with its label or timed value readout and a 3-pixel vertical position cursor. */
-int eduicbRenderSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     char buf[512];
     EdUISlider *sl;
@@ -1760,7 +1716,7 @@ int eduicbRenderSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
 }
 
 /* Renders an integer-formatted slider item with its label or timed integer value readout and a 3-pixel vertical position cursor. */
-int eduicbRenderSliderInt(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderSliderInt(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     char buf[512];
     EdUISlider *sl;
@@ -1797,18 +1753,17 @@ int eduicbRenderSliderInt(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
 
 EdUIMenu *edui_messagemenu = NULL;
 
-/* Creates and attaches a single-item message popup menu offset from the parent menu.
- * guess: the 16-byte colours initializer at 0x0047ace0 is not in the listing. */
+/* Creates and attaches a single-item message popup menu offset from the parent menu. */
 void eduiCreateMessageMenu(EdUIMenu *menu, char *msg, int type)
 {
-    EdUIColours colours = { 0x80ffffff, 0x80ffff00, 0x80808080, 0x80404040 }; /* guess */
+    EdUIColours colours = { { 0x800000c0, 0x80ff0000 }, { 0x80808080, 0x80404040 } };
 
     if (type == 1) {
         colours.fg[0] = 0x8000c000;
     }
     edui_messagemenu = eduiMenuCreate(70, 70, 180, 250, menu->font, eduicbCancelMessageMenu, "Message");
     if (edui_messagemenu != NULL) {
-        eduiMenuAddItem(edui_messagemenu, eduiItemSelCreate((void *)1, &colours, 0, 0, NULL, msg));
+        eduiMenuAddItem(edui_messagemenu, eduiItemSelCreate(1, &colours, 0, 0, NULL, msg));
         eduiMenuAttach(menu, edui_messagemenu);
         edui_messagemenu->x = menu->x + 10;
         edui_messagemenu->y = menu->y + 40;
@@ -1834,11 +1789,11 @@ void eduiMenuRender(EdUIMenu *menu)
 {
     EdUIItem *item;
     int y;
+    int h;
 
-    NuFntSet(menu->font);
     y = menu->y;
+    NuFntSet(menu->font);
     if (menu->title != NULL) {
-        int h;
         int yoff;
 
         h = EDUI_FONT_H;
@@ -1848,34 +1803,31 @@ void eduiMenuRender(EdUIMenu *menu)
         NuFntPrintEx((menu->x + 1) << 4, (y << 3) + yoff, FNT_LEFT, menu->title);
         y += h;
     }
-    item = menu->sel;
-    if (item != NULL) {
+    if (menu->sel != NULL) {
         int not_drawn;
 
+        item = menu->sel;
         not_drawn = (menu->cur != NULL);
         if (item != menu->items) {
-            int ah;
-
-            ah = EDUI_FONT_H >> 1;
-            NuRndrRect2di(menu->x << 4, y << 3, menu->w << 4, ah << 3, 0x80000000, uimtls[ui_bgmtl]);
+            h = EDUI_FONT_H >> 1;
+            NuRndrRect2di(menu->x << 4, y << 3, menu->w << 4, h << 3, 0x80000000, uimtls[ui_bgmtl]);
             NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + 1) << 3,
-                          (((menu->x << 1) + menu->w) << 3) - ((ah - 2) << 4), (y + ah - 2) << 3,
+                          (((menu->x << 1) + menu->w) << 3) - ((h - 2) << 4), (y + h - 2) << 3,
                           0x80ffffff, uimtls[0]);
             NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + 1) << 3,
-                          (((menu->x << 1) + menu->w) << 3) + ((ah - 2) << 4), (y + ah - 2) << 3,
+                          (((menu->x << 1) + menu->w) << 3) + ((h - 2) << 4), (y + h - 2) << 3,
                           0x80ffffff, uimtls[0]);
-            y += ah;
+            y += h;
         }
-        for (menu->pad10 = item; item != NULL; menu->pad10 = item) {
+        for (menu->last_visible = item; item != NULL; menu->last_visible = item) {
             int selected;
 
-            selected = 0;
             if (item == menu->cur) {
                 not_drawn = 0;
+            }
+            selected = 0;
+            if (item == menu->cur && menu->child == NULL) {
                 selected = 1;
-                if (menu->child != NULL) {
-                    selected = 0;
-                }
             }
             y += eduiItemRender(item, menu->x, y, menu->w, selected);
             item = item->succ;
@@ -1883,15 +1835,13 @@ void eduiMenuRender(EdUIMenu *menu)
                 break;
             }
             if (y >= menu->y + menu->h) {
-                int ah;
-
-                ah = EDUI_FONT_H >> 1;
-                NuRndrRect2di(menu->x << 4, y << 3, menu->w << 4, ah << 3, 0x80000000, uimtls[ui_bgmtl]);
-                NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + ah - 2) << 3,
-                              (((menu->x << 1) + menu->w) << 3) - ((ah - 2) << 4), (y + 1) << 3,
+                h = EDUI_FONT_H >> 1;
+                NuRndrRect2di(menu->x << 4, y << 3, menu->w << 4, h << 3, 0x80000000, uimtls[ui_bgmtl]);
+                NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + h - 2) << 3,
+                              (((menu->x << 1) + menu->w) << 3) - ((h - 2) << 4), (y + 1) << 3,
                               0x80ffffff, uimtls[0]);
-                NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + ah - 2) << 3,
-                              (((menu->x << 1) + menu->w) << 3) + ((ah - 2) << 4), (y + 1) << 3,
+                NuRndrLine2di(((menu->x << 1) + menu->w) << 3, (y + h - 2) << 3,
+                              (((menu->x << 1) + menu->w) << 3) + ((h - 2) << 4), (y + 1) << 3,
                               0x80ffffff, uimtls[0]);
                 break;
             }
@@ -1911,36 +1861,43 @@ void eduiMenuRender(EdUIMenu *menu)
 }
 
 /* Processes pad input for a menu (or its active child), dispatching item callbacks and handling navigation, paging, repositioning, and cancellation. */
-int eduiMenuProcess(EdUIMenu *menu, NUPAD *pad, float dt)
+int eduiMenuProcess(EdUIMenu *menu, float dt, NUPAD *pad)
 {
     static int up_rept;
     static int down_rept;
+    int handled;
     int up;
     int down;
     int top;
     int bottom;
     int pgup;
     int pgdown;
+    int button;
 
     if (pad == NULL) {
         return 0;
     }
     if (menu->child != NULL) {
-        eduiMenuProcess(menu->child, pad, dt);
+        eduiMenuProcess(menu->child, dt, pad);
         return 0;
     }
     if (menu->cur == NULL) {
         menu->cur = menu->items;
-        if (menu->cur == NULL) {
-            return 0;
-        }
+    }
+    if (menu->cur == NULL) {
+        return 0;
     }
     if (menu->cur->keycb != NULL && pad->paddata != 0 && !menu->cur->disabled) {
         if (menu->cur->keycb(menu, menu->cur, pad->paddata, pad->paddata_db)) {
             return 0;
         }
     }
-    if (menu->cur->disabled ? 0 : menu->cur->process(menu, menu->cur, pad, dt)) {
+    if (menu->cur->disabled) {
+        handled = 0;
+    } else {
+        handled = menu->cur->process(menu, menu->cur, dt, pad);
+    }
+    if (handled) {
         return 0;
     }
 
@@ -1986,91 +1943,79 @@ int eduiMenuProcess(EdUIMenu *menu, NUPAD *pad, float dt)
         }
     }
 
-    if (up && (pad->paddata & SCE_PADL2)) {
-        top = 1;
+    if (up) {
+        top = pad->paddata & SCE_PADL2;
     }
-    if (down && (pad->paddata & SCE_PADL2)) {
-        bottom = 1;
+    if (down) {
+        bottom = pad->paddata & SCE_PADL2;
     }
-    if (up && (pad->paddata & SCE_PADR2)) {
-        pgup = 1;
+    if (up) {
+        button = pad->paddata & SCE_PADR2;
+        pgup = button != 0;
     }
-    if (down && (pad->paddata & SCE_PADR2)) {
-        pgdown = 1;
+    if (down) {
+        button = pad->paddata & SCE_PADR2;
+        pgdown = button != 0;
     }
 
-    if (pgdown && menu->pad10 != NULL) {
+    if (pgdown && menu->last_visible != NULL) {
         int count;
         EdUIItem *item;
 
         count = 1;
-        item = menu->sel;
-        while (item != NULL && item != menu->pad10) {
-            item = item->succ;
+        for (item = menu->sel; item != NULL && item != menu->last_visible; item = item->succ) {
             count++;
         }
-        item = menu->cur;
-        while (count != 0 && item->succ != NULL) {
-            item = item->succ;
-            menu->cur = item;
+        while (count && menu->cur->succ != NULL) {
             count--;
+            menu->cur = menu->cur->succ;
         }
-    } else if (pgup && menu->pad10 != NULL) {
+    } else if (pgup && menu->last_visible != NULL) {
         int count;
         EdUIItem *item;
 
         count = 1;
-        item = menu->sel;
-        while (item != NULL && item != menu->pad10) {
-            item = item->succ;
+        for (item = menu->sel; item != NULL && item != menu->last_visible; item = item->succ) {
             count++;
         }
         menu->cur = menu->sel;
-        while (count != 0 && menu->cur->prev != NULL) {
+        while (count && menu->cur->prev != NULL) {
+            count--;
             menu->cur = menu->cur->prev;
             menu->sel = menu->cur;
-            count--;
         }
     } else if (up && menu->cur->prev != NULL) {
-        EdUIItem *item;
-
-        item = menu->cur;
         do {
-            if (item == menu->sel) {
-                menu->sel = item->prev;
+            if (menu->cur == menu->sel) {
+                menu->sel = menu->cur->prev;
             }
-            item = item->prev;
-        } while (item->prev != NULL && top);
-        menu->cur = item;
+            menu->cur = menu->cur->prev;
+        } while (menu->cur->prev != NULL && top);
     } else if (down && menu->cur->succ != NULL) {
-        EdUIItem *item;
-
-        item = menu->cur;
         do {
-            item = item->succ;
-        } while (item->succ != NULL && bottom);
-        menu->cur = item;
+            menu->cur = menu->cur->succ;
+        } while (menu->cur->succ != NULL && bottom);
         if (bottom) {
             int count;
-            EdUIItem *scan;
+            EdUIItem *item;
 
             count = 1;
-            scan = menu->sel;
-            while (scan != NULL && scan != menu->pad10) {
-                scan = scan->succ;
+            for (item = menu->sel; item != NULL && item != menu->last_visible; item = item->succ) {
                 count++;
             }
-            menu->sel = item;
-            while (count != 0 && menu->sel->prev != NULL) {
-                menu->sel = menu->sel->prev;
+            menu->sel = menu->cur;
+            while (count && menu->sel->prev != NULL) {
                 count--;
+                menu->sel = menu->sel->prev;
             }
         }
     } else if (pad->paddata_db & SCE_PADRup) {
-        EdUIMenu *parent;
+        EdUIMenu *parent = NULL;
 
-        parent = menu->parent;
-        eduiMenuDetach(menu);
+        if (menu->parent != NULL) {
+            parent = menu->parent;
+            eduiMenuDetach(menu);
+        }
         if (menu->cancel != NULL) {
             menu->cancel(menu, parent);
         }
@@ -2092,14 +2037,14 @@ EdUIItem *eduiItemGradPickCreate(void *data, EdUIColours *colours, EdUITextPickC
     gp = NuMemAllocFn(sizeof(EdUIGradPick), EDUI_FILE, 0x5de);
     if (gp != NULL) {
         memset(gp, 0, sizeof(EdUIGradPick));
-        gp->hdr.data = data;
-        gp->hdr.type = 7;
+        gp->hdr.data = (unsigned int)data;
+        gp->hdr.type = EDUI_GRAD_PICK;
         gp->hdr.colours = *colours;
         gp->hdr.align = FNT_CENTRE;
         gp->hdr.process = eduicbProcessGradPick;
         gp->hdr.render = eduicbRenderGradPick;
         gp->hdr.destroy = eduicbItemGradPickDestroy;
-        gp->hdr.pad14 = 0;
+        gp->hdr.group = 0;
         eduiItemSetText((EdUIItem *)gp, text);
         gp->cb = cb;
         gp->pos_timer = 0;
@@ -2115,40 +2060,39 @@ EdUIItem *eduiItemGreyGradPickCreate(void *data, EdUIColours *colours, EdUITextP
 
     item = eduiItemGradPickCreate(data, colours, cb, text);
     if (item != NULL) {
-        item->type = 8;
+        item->type = EDUI_GREY_GRAD_PICK;
     }
     return item;
 }
 
-EdUIMenu *testmenu0;
-EdUIMenu *submenu0;
-EdUIMenu *submenu1;
+static EdUIMenu *testmenu0;
+static EdUIMenu *submenu0;
+static EdUIMenu *submenu1;
 
-/* Initializes the editor UI and builds the test menu hierarchy with submenus and gradient pickers.
- * guess: the 16-byte colours initializer at 0x0047ab88 is not in the listing. */
+/* Initializes the editor UI and builds the test menu hierarchy with submenus and gradient pickers. */
 void CreateTestMenu(NUFNT *font)
 {
-    EdUIColours colours = { 0x80ffffff, 0x80ffff00, 0x80808080, 0x80404040 }; /* guess */
+    EdUIColours colours = { { 0x80000000, 0x80ff0000 }, { 0x80808080, 0x80404040 } };
     EdUIItem *item;
 
-    eduiInit();
+    eduiInitMaterials();
     submenu1 = eduiMenuCreate(90, 90, 180, 50, font, NULL, "SubMenu1");
     if (submenu1 != NULL) {
-        eduiMenuAddItem(submenu1, eduiItemSelCreate((void *)0, &colours, 0, 1, cbSel, "Sub Sel 0"));
-        eduiMenuAddItem(submenu1, eduiItemSelCreate((void *)1, &colours, 0, 1, cbSel, "Sub Sel 1"));
-        eduiMenuAddItem(submenu1, eduiItemSelCreate((void *)2, &colours, 0, 1, cbSel, "Sub Sel 2"));
+        eduiMenuAddItem(submenu1, eduiItemSelCreate(0, &colours, 0, 1, cbSel, "Sub Sel 0"));
+        eduiMenuAddItem(submenu1, eduiItemSelCreate(1, &colours, 0, 1, cbSel, "Sub Sel 1"));
+        eduiMenuAddItem(submenu1, eduiItemSelCreate(2, &colours, 0, 1, cbSel, "Sub Sel 2"));
     }
 
     submenu0 = eduiMenuCreate(70, 70, 180, 50, font, NULL, "SubMenu0");
     if (submenu0 != NULL) {
-        eduiMenuAddItem(submenu0, eduiItemSelCreate((void *)0, &colours, 0, 1, cbSel, "Sub Sel"));
-        eduiMenuAddItem(submenu0, eduiItemSelCreate(submenu1, &colours, 0, 0, cbSubMenu, "Sub Menu 1.."));
-        eduiMenuAddItem(submenu0, eduiItemSelCreate((void *)2, &colours, 0, 1, cbSel, "Sub Sel"));
+        eduiMenuAddItem(submenu0, eduiItemSelCreate(0, &colours, 0, 1, cbSel, "Sub Sel"));
+        eduiMenuAddItem(submenu0, eduiItemSelCreate((unsigned int)submenu1, &colours, 0, 0, cbSubMenu, "Sub Menu 1.."));
+        eduiMenuAddItem(submenu0, eduiItemSelCreate(2, &colours, 0, 1, cbSel, "Sub Sel"));
     }
 
     testmenu0 = eduiMenuCreate(50, 50, 180, 50, font, NULL, "Main Menu");
     if (testmenu0 != NULL) {
-        eduiMenuAddItem(testmenu0, eduiItemSelCreate(submenu0, &colours, 0, 0, cbSubMenu, "Sub Menu 0.."));
+        eduiMenuAddItem(testmenu0, eduiItemSelCreate((unsigned int)submenu0, &colours, 0, 0, cbSubMenu, "Sub Menu 0.."));
 
         item = eduiItemGradPickCreate((void *)1, &colours, cbGradChange, "GradPick");
         if (item != NULL) {
@@ -2164,23 +2108,22 @@ void CreateTestMenu(NUFNT *font)
         }
         eduiMenuAddItem(testmenu0, item);
 
-        eduiMenuAddItem(testmenu0, eduiItemSelCreate((void *)2, &colours, 0, 1, cbSel, "Sel"));
+        eduiMenuAddItem(testmenu0, eduiItemSelCreate(2, &colours, 0, 1, cbSel, "Sel"));
     }
 }
 
 /* Processes pad input for the root test menu at 60 Hz and renders it. */
 void TestMenu(NUPAD *pad)
 {
-    eduiMenuProcess(testmenu0, pad, 1.0f / 60.0f);
+    eduiMenuProcess(testmenu0, 1.0f / 60.0f, pad);
     eduiMenuRender(testmenu0);
 }
 
-/* Handles pad input for a colour slider item: resets to 0 on L1+R1, sets to 255 on L2+R2, steps on L1/R1 with repeat, or smoothly adjusts with L2/R2 (accelerating fine control with Circle).
- * guess: initial values of dynascale/rep_timer and the double acceleration factor at 0x0047adb0/0x0047adb8 are not fully shown in the listing. */
-int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+/* Handles pad input for a colour slider item: resets to 0 on L1+R1, sets to 255 on L2+R2, steps on L1/R1 with repeat, or smoothly adjusts with L2/R2 (accelerating fine control with Circle). */
+int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
-    static float dynascale = (1.0f / 61440.0f) / 100.0f; /* guess */
-    static int rep_timer = 30; /* guess */
+    static float dynascale = 0.0f;
+    static int rep_timer = 30;
     EdUISlider *sl;
     float scale;
 
@@ -2249,7 +2192,7 @@ int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
         if (pad->r_algpad_r != 0) {
             float pos;
 
-            dynascale *= 1.05; /* guess */
+            dynascale *= 1.05;
             pos = sl->pos - ((float)pad->l2_alg * dynascale);
             if (pos < 0.0f) {
                 pos = 0.0f;
@@ -2275,7 +2218,7 @@ int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
         if (pad->r_algpad_r != 0) {
             float pos;
 
-            dynascale *= 1.05; /* guess */
+            dynascale *= 1.05;
             pos = sl->pos + ((float)pad->r2_alg * dynascale);
             if (pos > 1.0f) {
                 pos = 1.0f;
@@ -2303,30 +2246,8 @@ int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
     return 0;
 }
 
-/* Draws a horizontal [f0, f1] slice of a left-to-right gradient rectangle.
- * guess: helper name and signature are ours, inferred from inlining in eduicbRenderColourSlider. */
-static inline void eduiDrawHGradSlice(int x, int y, int w, int h, float f0, float f1,
-                                      NUCOLOUR32 c0, NUCOLOUR32 c1)
-{
-    NUCOLOUR32 cols[4];
-    int x0;
-    int x1;
-
-    x <<= 4;
-    y <<= 3;
-    w <<= 4;
-    h <<= 3;
-    x0 = (int)((float)w * f0);
-    x1 = (int)((float)w * f1);
-    x += x0;
-    w = x1 - x0;
-    cols[0] = cols[2] = c0;
-    cols[1] = cols[3] = c1;
-    NuRndrGradRect2di(x, y, w, h, cols, uimtls[ui_bgmtl]);
-}
-
 /* Renders a colour slider item with its integer value and label, a gradient bar from black to its channel colour, and a 3-pixel vertical position cursor. */
-int eduicbRenderColourSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderColourSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     EdUIColourSlider *csl;
     int h;
@@ -2357,6 +2278,34 @@ int eduicbRenderColourSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w
     return h * 2;
 }
 
+/* Allocates and initializes a checkbox menu item. */
+EdUIItem *eduiItemCheckCreate(void *data, EdUIColours *colours, int state, int param, EdUIItemCbFn *cb, char *text)
+{
+    EdUIItem *item;
+
+    item = eduiItemSelCreate((unsigned int)data, colours, state, param, cb, text);
+    if (item != NULL) {
+        item->process = eduicbProcessSel;
+        item->type = EDUI_CHECK;
+        item->render = eduicbRenderCheck;
+    }
+    return item;
+}
+
+/* Allocates and initializes a toggle menu item. */
+EdUIItem *eduiItemToggleCreate(void *data, EdUIColours *colours, int state, int param, EdUIItemCbFn *cb, char *text)
+{
+    EdUIItem *item;
+
+    item = eduiItemSelCreate((unsigned int)data, colours, state, param, cb, text);
+    if (item != NULL) {
+        item->process = eduicbProcessSel;
+        item->type = EDUI_TOGGLE;
+        item->render = eduicbRenderCheck;
+    }
+    return item;
+}
+
 /* Allocates and initializes a data gradient-picker menu item (type 9) with edit, add, delete, copy, and paste callbacks. */
 EdUIItem *eduiItemDataGradPickCreate(void *data, EdUIColours *colours, EdUITextPickCbFn *cb,
                                      EdUITextPickCbFn *cb_edit, EdUITextPickCbFn *cb_add,
@@ -2367,7 +2316,7 @@ EdUIItem *eduiItemDataGradPickCreate(void *data, EdUIColours *colours, EdUITextP
 
     gp = (EdUIGradPick *)eduiItemGradPickCreate(data, colours, cb, text);
     if (gp != NULL) {
-        gp->hdr.type = 9;
+        gp->hdr.type = EDUI_DATA_GRAD_PICK;
         gp->cb_edit = cb_edit;
         gp->cb_add = cb_add;
         gp->cb_del = cb_del;
@@ -2409,14 +2358,14 @@ EdUIItem *eduiItemColourPickCreate(void *data, EdUIColours *colours, EdUIItemCbF
     cp = NuMemAllocFn(sizeof(EdUIColourPick), EDUI_FILE, 0x6c6);
     if (cp != NULL) {
         memset(cp, 0, sizeof(EdUIColourPick));
-        cp->hdr.data = data;
-        cp->hdr.type = 10;
+        cp->hdr.data = (unsigned int)data;
+        cp->hdr.type = EDUI_COLOUR_PICK;
         cp->hdr.colours = *colours;
         cp->hdr.align = FNT_CENTRE;
         cp->hdr.process = eduicbProcessColourPick;
         cp->hdr.render = eduicbRenderColourPick;
         cp->hdr.destroy = eduicbItemDestroy;
-        cp->hdr.pad14 = 0;
+        cp->hdr.group = 0;
         eduiItemSetText((EdUIItem *)cp, text);
         cp->cb = cb;
         cp->cur_x = 0.5f;
@@ -2437,7 +2386,7 @@ EdUIItem *eduiItemGreyPickCreate(void *data, EdUIColours *colours, EdUIItemCbFn 
     item = eduiItemColourPickCreate(data, colours, cb, text);
     if (item != NULL) {
         item->process = eduicbProcessGreyPick;
-        item->type = 11;
+        item->type = EDUI_GREY_PICK;
         item->render = eduicbRenderGreyPick;
     }
     return item;
@@ -2451,14 +2400,14 @@ EdUIItem *eduiItemTexturePickCreate(void *data, EdUIColours *colours, EdUIItemCb
     tp = NuMemAllocFn(sizeof(EdUITexturePick), EDUI_FILE, 0x7b8);
     if (tp != NULL) {
         memset(tp, 0, sizeof(EdUITexturePick));
-        tp->hdr.data = data;
-        tp->hdr.type = 12;
+        tp->hdr.data = (unsigned int)data;
+        tp->hdr.type = EDUI_TEXTURE_PICK;
         tp->hdr.colours = *colours;
         tp->hdr.align = FNT_CENTRE;
         tp->hdr.process = eduicbProcessTexturePick;
         tp->hdr.render = eduicbRenderTexturePick;
         tp->hdr.destroy = eduicbItemDestroy;
-        tp->hdr.pad14 = 0;
+        tp->hdr.group = 0;
         eduiItemSetText((EdUIItem *)tp, text);
         tp->cb = cb;
         tp->u[0] = 0.4f;
@@ -2520,11 +2469,11 @@ EdUIItem *eduiItemSliderCreate(void *data, EdUIColours *colours, int param, EdUI
     sl = NuMemAllocFn(sizeof(EdUISlider), EDUI_FILE, 0x8ba);
     if (sl != NULL) {
         memset(sl, 0, sizeof(EdUISlider));
-        sl->hdr.data = data;
-        sl->hdr.type = 6;
+        sl->hdr.data = (unsigned int)data;
+        sl->hdr.type = EDUI_SLIDER;
         sl->hdr.colours = *colours;
         sl->hdr.align = FNT_CENTRE;
-        sl->hdr.pad14 = param;
+        sl->hdr.group = param;
         sl->hdr.process = eduicbProcessSlider;
         sl->hdr.render = eduicbRenderSlider;
         sl->hdr.destroy = eduicbItemSliderDestroy;
@@ -2580,11 +2529,11 @@ EdUIItem *eduiItemColourSliderCreate(void *data, EdUIColours *colours, int param
     csl = NuMemAllocFn(sizeof(EdUIColourSlider), EDUI_FILE, 0xbf4);
     if (csl != NULL) {
         memset(csl, 0, sizeof(EdUIColourSlider));
-        csl->sl.hdr.data = data;
-        csl->sl.hdr.type = 13;
+        csl->sl.hdr.data = (unsigned int)data;
+        csl->sl.hdr.type = EDUI_COLOUR_SLIDER;
         csl->sl.hdr.colours = *colours;
         csl->sl.hdr.align = FNT_CENTRE;
-        csl->sl.hdr.pad14 = param;
+        csl->sl.hdr.group = param;
         csl->sl.hdr.process = eduicbProcessColourSlider;
         csl->sl.hdr.render = eduicbRenderColourSlider;
         csl->sl.hdr.destroy = eduicbItemSliderDestroy;
@@ -2609,20 +2558,20 @@ void eduiMenuHighlight(EdUIMenu *menu, EdUIItem *item)
 {
     EdUIItem *cur;
 
-    if (item->pad14 != 0) {
+    if (item->group != 0) {
         for (cur = menu->items; cur != NULL; cur = cur->succ) {
             if (cur == item) {
                 switch (cur->type) {
-                case 0:
-                case 2:
+                case EDUI_SEL:
+                case EDUI_CHECK:
                 default:
                     cur->flags = 1;
                     break;
-                case 3:
+                case EDUI_TOGGLE:
                     cur->flags = 1 - cur->flags;
                     break;
                 }
-            } else if (cur->pad14 == item->pad14) {
+            } else if (cur->group == item->group) {
                 cur->flags = 0;
             }
         }
@@ -2630,7 +2579,7 @@ void eduiMenuHighlight(EdUIMenu *menu, EdUIItem *item)
 }
 
 /* Handles pad input for a greyscale-picker item: adjusts value with L2/R2, zeroes hue and saturation, and invokes the callback on Cross. */
-int eduicbProcessGreyPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
+int eduicbProcessGreyPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUIColourPick *cp;
 
@@ -2665,7 +2614,7 @@ int eduicbProcessGreyPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad)
 }
 
 /* Handles pad input for a selectable, checkbox, or toggle item: highlights it and invokes its callback on Cross. */
-int eduicbProcessSel(EdUIMenu *menu, EdUIItem *item, NUPAD *pad, float dt)
+int eduicbProcessSel(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad)
 {
     EdUISel *sel;
 
@@ -2703,7 +2652,7 @@ void eduicbItemSliderDestroy(EdUIMenu *menu, EdUIItem *item)
 }
 
 /* Renders a numeric slider item as a single left-aligned line concatenating its label and formatted float value. */
-int eduicbRenderNumber(EdUIMenu *menu, EdUIItem *item, int x, int y, int w)
+int eduicbRenderNumber(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected)
 {
     char buf[512];
     EdUISlider *sl;
@@ -2730,7 +2679,7 @@ void eduicbCancelMessageMenu(EdUIMenu *menu)
     edui_messagemenu = NULL;
 }
 
-int selection_value = 0; /* guess */
+static int selection_value = 0;
 
 /* Test menu callback that records the selected item's user data in selection_value. */
 void cbSel(EdUIMenu *menu, EdUIItem *item, unsigned int buttons)

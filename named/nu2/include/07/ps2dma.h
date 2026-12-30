@@ -121,16 +121,10 @@ enum {
 typedef union {
     sceDmaTag tag;
     u_long qw[2];
-} NuDmaTag64;
+} __attribute__((aligned(16))) NuDmaTag64;
 
-/* Our macros for EE DMA special-register accesses: form the full register
- * address in a register, keep DMA register operations ordered via sceDmaChan,
- * and omit the memory clobber so epilogue stack restores and address loads
- * schedule across them as in the original. */
-#define READ_DMA_REG(addr) ({ int data; \
-    asm("lw %0,0(%1)" : "=r"(data) : "r"(addr), "m"(*(sceDmaChan *)(addr))); data; })
-#define WRITE_DMA_REG(addr,val) \
-    asm("sw %z1,0(%2)" : "=m"(*(sceDmaChan *)(addr)) : "rJ"(val), "r"(addr))
+/* The assembly tag writers and vpDmaTag_Close share this cursor. */
+extern VARIPTR vpdmatag_curr;
 
 /* Our name for the low 64-bit control word of sceGifTag. */
 typedef union {

@@ -562,15 +562,13 @@ int NuRndrGScnObj(NUGOBJ *obj, NUMTX *mtx)
 {
     NUGEOM *geom;
     NUFACEONGEOM *face;
-    RNDRSTREAM *last;
-    NUMTL *lastMtl, *mtl;
+    RNDRSTREAM *last = NULL;
+    NUMTL *lastMtl = NULL, *mtl;
     int clip;
     int index;
 
     if (!gobj_enabled)
         return 1;
-    last = NULL;
-    lastMtl = NULL;
     clip = NuCameraClipTestExtents(&obj->min, &obj->max, mtx);
     if (clip) {
         NuRndrSetLocalMtx(mtx, clip);
@@ -640,15 +638,13 @@ int NuRndrGScnObjStream(NUGOBJ *obj, NUMTX *mtx, RNDRSTREAM *rs)
 {
     NUGEOM *geom;
     NUFACEONGEOM *face;
-    RNDRSTREAM *last;
-    NUMTL *lastMtl, *mtl;
+    RNDRSTREAM *last = NULL;
+    NUMTL *lastMtl = NULL, *mtl;
     int clip;
     int index;
 
     if (!gobj_enabled)
         return 1;
-    last = NULL;
-    lastMtl = NULL;
     clip = NuCameraClipTestExtents(&obj->min, &obj->max, mtx);
     if (clip) {
         NuRndrSetLocalMtx(mtx, clip);
@@ -739,7 +735,6 @@ void NuRndrBurstObjEnd(void)
 {
     NuDmaPair call;
     sceDmaTag *tag;
-    NuDmaPair *dst;
     NUGEOM *geom;
     NUMTL *mtl;
     RNDRSTREAM *rs;
@@ -752,30 +747,34 @@ void NuRndrBurstObjEnd(void)
                 continue;
             for (mtl = geom->mtl; mtl; mtl = mtl->next) {
                 rs = &mtl->rs;
-                NuRndrStreamLink(rs);
-                NuRndrStreamSetMisc(rs);
-                NuRndrStreamSetViewMtx(rs);
-                burst_outcode_ptr = burst_outcode_base + num_burst_objs;
-                burst_mtx_ptr = burst_mtx_base + num_burst_objs;
-                if (burst_cb) {
-                    while (burst_mtx_ptr > burst_mtx_base) {
-                        NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
-                        NuRndrStreamSetLocalMtx(rs);
-                        burst_cb(rs, burst_mtx_ptr, *burst_outcode_ptr);
-                        dst = rs->ptr.voidptr;
-                        *dst++ = call;
-                        rs->ptr.voidptr = dst;
+                if (rs) {
+                    NuRndrStreamLink(rs);
+                    NuRndrStreamSetMisc(rs);
+                    NuRndrStreamSetViewMtx(rs);
+                    burst_mtx_ptr = burst_mtx_base + num_burst_objs;
+                    burst_outcode_ptr = burst_outcode_base + num_burst_objs;
+                    if (burst_cb) {
+                        while (burst_mtx_ptr > burst_mtx_base) {
+                            NuDmaPair *dst;
+                            NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
+                            NuRndrStreamSetLocalMtx(rs);
+                            burst_cb(rs, burst_mtx_ptr, *burst_outcode_ptr);
+                            dst = rs->ptr.voidptr;
+                            *dst++ = call;
+                            rs->ptr.voidptr = dst;
+                        }
+                    } else {
+                        while (burst_mtx_ptr > burst_mtx_base) {
+                            NuDmaPair *dst;
+                            NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
+                            NuRndrStreamSetLocalMtx(rs);
+                            dst = rs->ptr.voidptr;
+                            *dst++ = call;
+                            rs->ptr.voidptr = dst;
+                        }
                     }
-                } else {
-                    while (burst_mtx_ptr > burst_mtx_base) {
-                        NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
-                        NuRndrStreamSetLocalMtx(rs);
-                        dst = rs->ptr.voidptr;
-                        *dst++ = call;
-                        rs->ptr.voidptr = dst;
-                    }
+                    STREAM_END(rs);
                 }
-                STREAM_END(rs);
             }
         }
     }
@@ -795,7 +794,6 @@ void NuRndrBurstObjEndNoClip(void)
 {
     NuDmaPair call;
     sceDmaTag *tag;
-    NuDmaPair *dst;
     NUGEOM *geom;
     NUMTL *mtl;
     RNDRSTREAM *rs;
@@ -808,29 +806,33 @@ void NuRndrBurstObjEndNoClip(void)
                 continue;
             for (mtl = geom->mtl; mtl; mtl = mtl->next) {
                 rs = &mtl->rs;
-                NuRndrStreamLink(rs);
-                NuRndrStreamSetMisc(rs);
-                NuRndrStreamSetViewMtx(rs);
-                burst_mtx_ptr = burst_mtx_base + num_burst_objs;
-                if (burst_cb) {
-                    while (burst_mtx_ptr > burst_mtx_base) {
-                        NuRndrSetLocalMtx(--burst_mtx_ptr, 1);
-                        NuRndrStreamSetLocalMtx(rs);
-                        burst_cb(rs, burst_mtx_ptr, *burst_outcode_ptr);
-                        dst = rs->ptr.voidptr;
-                        *dst++ = call;
-                        rs->ptr.voidptr = dst;
+                if (rs) {
+                    NuRndrStreamLink(rs);
+                    NuRndrStreamSetMisc(rs);
+                    NuRndrStreamSetViewMtx(rs);
+                    burst_mtx_ptr = burst_mtx_base + num_burst_objs;
+                    if (burst_cb) {
+                        while (burst_mtx_ptr > burst_mtx_base) {
+                            NuDmaPair *dst;
+                            NuRndrSetLocalMtx(--burst_mtx_ptr, 1);
+                            NuRndrStreamSetLocalMtx(rs);
+                            burst_cb(rs, burst_mtx_ptr, *burst_outcode_ptr);
+                            dst = rs->ptr.voidptr;
+                            *dst++ = call;
+                            rs->ptr.voidptr = dst;
+                        }
+                    } else {
+                        while (burst_mtx_ptr > burst_mtx_base) {
+                            NuDmaPair *dst;
+                            NuRndrSetLocalMtx(--burst_mtx_ptr, 1);
+                            NuRndrStreamSetLocalMtx(rs);
+                            dst = rs->ptr.voidptr;
+                            *dst++ = call;
+                            rs->ptr.voidptr = dst;
+                        }
                     }
-                } else {
-                    while (burst_mtx_ptr > burst_mtx_base) {
-                        NuRndrSetLocalMtx(--burst_mtx_ptr, 1);
-                        NuRndrStreamSetLocalMtx(rs);
-                        dst = rs->ptr.voidptr;
-                        *dst++ = call;
-                        rs->ptr.voidptr = dst;
-                    }
+                    STREAM_END(rs);
                 }
-                STREAM_END(rs);
             }
         }
     }
@@ -848,43 +850,48 @@ void NuRndrBurstObjEndCntNoClip(int count)
 /* Submit burst geometry and upload the grass displacement table. */
 void NuRndrBurstGrass(void *dma, NUVEC *offset, int phase, int step, float size)
 {
-    NuDmaPair call, *dst;
+    NuDmaPair call;
+    sceDmaTag *tag;
     NUGEOM *geom;
     NUMTL *mtl;
     RNDRSTREAM *rs;
     int i, angle;
 
     if (num_burst_objs) {
+        tag = &call.tag;
         for (geom = burst_gobj->geom; geom; geom = geom->next) {
-            vpDmaTag_Call(&call.tag, geom->dmastream);
+            vpDmaTag_Call(tag, geom->dmastream);
             if (!geom->dmastream)
                 continue;
             for (mtl = geom->mtl; mtl; mtl = mtl->next) {
                 rs = &mtl->rs;
-                NuRndrStreamLink(rs);
-                NuRndrStreamSetMisc(rs);
-                NuRndrStreamSetViewMtx(rs);
-                burst_outcode_ptr = burst_outcodes + num_burst_objs;
-                burst_mtx_ptr = burst_mtxs + num_burst_objs;
-                while (burst_mtx_ptr > burst_mtxs) {
-                    NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
-                    NuRndrStreamSetLocalMtx(rs);
-                    dst = rs->ptr.voidptr;
-                    *dst++ = call;
-                    rs->ptr.voidptr = dst;
+                if (rs) {
+                    NuRndrStreamLink(rs);
+                    NuRndrStreamSetMisc(rs);
+                    NuRndrStreamSetViewMtx(rs);
+                    burst_mtx_ptr = burst_mtxs + num_burst_objs;
+                    burst_outcode_ptr = burst_outcodes + num_burst_objs;
+                    while (burst_mtx_ptr > burst_mtxs) {
+                        NuDmaPair *dst;
+                        NuRndrSetLocalMtx(--burst_mtx_ptr, *--burst_outcode_ptr);
+                        NuRndrStreamSetLocalMtx(rs);
+                        dst = rs->ptr.voidptr;
+                        *dst++ = call;
+                        rs->ptr.voidptr = dst;
+                    }
+                    angle = phase;
+                    rs->ptr.voidptr = vpDmaTag_Cnt(rs->ptr.voidptr);
+                    *rs->ptr.u32++ = VIF_FLUSHA;
+                    *rs->ptr.u32++ = VIF_UNPACK(VIF_V3_32, 64, VU_GRASS);
+                    for (i = 63; i >= 0; i--, angle += step) {
+                        *rs->ptr.f32++ = size + SIN16(angle) * size * 0.5f;
+                        *rs->ptr.f32++ = offset->y;
+                        *rs->ptr.f32++ = size + COS16(angle) * size * 0.5f;
+                    }
+                    rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
+                    rs->ptr.voidptr = vpDmaTag_Call(rs->ptr.voidptr, dma);
+                    STREAM_END(rs);
                 }
-                rs->ptr.voidptr = vpDmaTag_Cnt(rs->ptr.voidptr);
-                *rs->ptr.u32++ = VIF_FLUSHA;
-                *rs->ptr.u32++ = VIF_UNPACK(VIF_V3_32, 64, VU_GRASS);
-                angle = phase;
-                for (i = 63; i >= 0; i--, angle += step) {
-                    *rs->ptr.f32++ = size + SIN16(angle) * size * 0.5f;
-                    *rs->ptr.f32++ = offset->y;
-                    *rs->ptr.f32++ = size + COS16(angle) * size * 0.5f;
-                }
-                rs->ptr.voidptr = vpDmaTag_Close(rs->ptr.voidptr);
-                rs->ptr.voidptr = vpDmaTag_Call(rs->ptr.voidptr, dma);
-                STREAM_END(rs);
             }
         }
     }
@@ -1094,19 +1101,24 @@ void NuRndrParticleGroup(void *dma, PartHeader *header, NUMTL *mtl, NUMTX *matri
 }
 
 /* Build the VU packet for both colour channels. */
-void *NuRndrFxBlueAndGreenData(int code)
+void *NuRndrFxBlueAndGreenData(int code, void *data)
 {
     VARIPTR p;
     void *packet = NuRndrStreamAlloc(24);
+    sceGifPackAd ad;
     int i;
 
     p.voidptr = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, 21, VU_BASE));
     FX_GIF(p, FX_TAG_COLOUR, GS_RGBAQ);
     FX_GIF(p, FX_TAG_COLOUR, GIF_AD);
-    *p.u64++ = FX_ALPHA_SOURCE;
-    *p.u64++ = GS_ALPHA_1;
-    *p.u64++ = FX_ALPHA_ADD;
-    *p.u64++ = GS_ALPHA_1;
+    ad.DATA = FX_ALPHA_SOURCE;
+    ad.ADDR = GS_ALPHA_1;
+    *p.u64++ = ad.DATA;
+    *p.u64++ = ad.ADDR;
+    ad.DATA = FX_ALPHA_ADD;
+    ad.ADDR = GS_ALPHA_1;
+    *p.u64++ = ad.DATA;
+    *p.u64++ = ad.ADDR;
     FX_GIF(p, FX_TAG_ST, FX_ST_REGS);
     for (i = 0; i < FX_CHANNEL_STRIPS; i++) {
         float u = i * 128.0f / 1024.0f + 0.0625f;
@@ -1140,7 +1152,7 @@ void *NuRndrFxSpriteSet(int code, FxSpriteSet *data)
     FX_GIF(p, FX_TAG_SPRITE, GS_RGBAQ);
     FX_GIF(p, FX_TAG_ST, FX_ST_REGS);
     *p.f32++ = data->zval;
-    *p.u32++ = 0;
+    *p.f32++ = 0.0f;
     *p.u32++ = data->oiterations;
     *p.u32++ = data->tablecount;
     *p.f32++ = data->oustep;
@@ -1188,7 +1200,7 @@ void *NuRndrFxSprite2Set(int code, FxSprite2Set *data)
     FX_GIF(p, FX_TAG_SPRITE, GS_RGBAQ);
     FX_GIF(p, FX_TAG_ST, FX_ST_REGS);
     *p.u32++ = (int)data->zval;
-    *p.u32++ = 0;
+    *p.f32++ = 0.0f;
     *p.u32++ = data->oiterations;
     *p.u32++ = data->tablecount;
     *p.f32++ = data->oustep;
@@ -1244,10 +1256,37 @@ void NuRndrFxCode(int code, void *data, void *setup, NUMTL *mtl)
     switch (code) {
     case FX_BLUE:
     case FX_GREEN:
-        packet = BuildColourPacket(code, data);
+        {
+            FxBlueOrGreenData *fx = data;
+            VARIPTR p;
+            NuGif header;
+            packet = NuRndrStreamAlloc(16);
+            p.voidptr = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, 4, VU_BASE));
+            header.value[0] = FX_TAG_COLOUR;
+            *p.u32 = header.words[0]; p.u32++;
+            *p.u32 = header.words[1]; p.u32++;
+            *p.u32 = GS_RGBAQ; p.u32++;
+            *p.u32 = 0; p.u32++;
+            header.value[0] = FX_TAG_ST;
+            *p.u32 = header.words[0]; p.u32++;
+            *p.u32 = header.words[1]; p.u32++;
+            *p.u32 = FX_ST_REGS; p.u32++;
+            *p.u32 = 0; p.u32++;
+            *p.f32 = fx->x; p.f32++;
+            *p.f32 = fx->y; p.f32++;
+            *p.f32 = fx->w; p.f32++;
+            *p.f32 = fx->h; p.f32++;
+            *p.f32 = fx->xoff; p.f32++;
+            *p.u32 = 0; p.u32++;
+            *p.u32 = 0; p.u32++;
+            *p.u32 = 0; p.u32++;
+            *p.u32 = VIF_MSCAL(code); p.u32++;
+            *p.u32 = VIF_FLUSHA; p.u32++;
+            vpDmaTag_Close(p.voidptr);
+        }
         break;
     case FX_BOTH:
-        packet = NuRndrFxBlueAndGreenData(code);
+        packet = NuRndrFxBlueAndGreenData(code, data);
         break;
     case FX_SPRITES:
         packet = NuRndrFxSpriteSet(code, data);
@@ -1329,9 +1368,10 @@ int NuRndrGobjSkin(NUGOBJ *obj, NUMTX *place, int count, NUMTX *matrices, DEFORM
                         break;
                     case DMA_REF:
                         rndrstream_3d->ptr.voidptr = vpDmaTag_RepointCopy(rndrstream_3d->ptr.voidptr, &tag->tag,
-                                                      (unsigned)tag->tag.next + (char *)skinjointmtx);
+                                                      (char *)tag->tag.next + (unsigned)skinjointmtx);
                         tag++;
                         break;
+                    case DMA_CALL:
                     default:
                         {
                             NuDmaPair *dst = rndrstream_3d->ptr.voidptr;
@@ -1631,7 +1671,8 @@ void NuRndrOTInit(int size, int count)
 
     if (ot_initialised)
         return;
-    p.voidptr = vpDmaTag_RefEx(ot_tritag, ot_tritag + 1, 0, VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG));
+    p.voidptr = ot_tritag;
+    p = vpDmaTag_RefEx(p, p.dmatag + 1, 0, VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG));
     p.dmatag[-1].qwc = 2;
     *p.u64++ = GIF_TRIANGLE_TAG | 3;
     *p.u64++ = GIF_TRIANGLE_REGS;
@@ -1642,7 +1683,8 @@ void NuRndrOTInit(int size, int count)
     *p.u16++ = 0;
     *p.u32++ = VIF_MSCAL(VU_OT_SETUP);
 
-    p.voidptr = vpDmaTag_RefEx(ot_cliptritag, ot_cliptritag + 1, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
+    p.voidptr = ot_cliptritag;
+    p = vpDmaTag_RefEx(p, p.dmatag + 1, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
     p.dmatag[-1].qwc = 1;
     *p.u64++ = GIF_CLIP_TAG;
     *p.u64++ = GIF_TRIANGLE_REGS;
@@ -1711,12 +1753,12 @@ void NuRndrOTInsertTriBatch(NUMTX *mtx, int clip, NUMTL *mtl, NUVUTRI *tris, int
     *copy = *mtx;
     p.voidptr = NuRndrStreamAlloc(0);
     item = &otitembuff[--otitembuffcnt];
+    bucket = &ot_tri[ot_highest];
     item->mtx = copy;
     item->clipcode = clip;
     item->mtl = mtl;
     item->csz.f32 = centre;
     item->dma = p.dmatag;
-    bucket = &ot_tri[ot_highest];
     while (count) {
         n = MIN(count, OT_BATCH_SIZE);
         count -= n;
@@ -1758,10 +1800,10 @@ void NuRndrOTInsertTriBatch(NUMTX *mtx, int clip, NUMTL *mtl, NUVUTRI *tris, int
 /* Draw occupied depth buckets from back to front and recycle the item pool. */
 static void NuRndrOTFlush(void)
 {
-    NUMTL *mtl = NULL;
-    unsigned char *mpg = NULL;
     NUMTX *matrix = NULL;
+    NUMTL *mtl = NULL;
     int clip = -1;
+    unsigned char *mpg = NULL;
     RNDRSTREAM *rs;
     NUOTITEM *bucket, *item;
     NuDmaPair *dst;
@@ -1937,36 +1979,44 @@ void *NuRndrCylCapMakeData(void)
 {
     NuGif draw, clip;
     VARIPTR p;
-    void *packet = NuRndrBuff[0];
+    void *packet;
 
+    p.voidptr = NuRndrBuff[0];
+    packet = p.voidptr;
     draw.value[0] = GIF_TRIANGLE_TAG;
     draw.value[1] = GIF_TRIANGLE_REGS;
     clip.value[0] = GIF_CLIP_TAG;
     clip.value[1] = GIF_TRIANGLE_REGS;
-    p.voidptr = vpDmaTag_RetEx(packet, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
-    GIF_COPY(p, clip);
+    p.voidptr = vpDmaTag_RetEx(p.voidptr, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
+    *p.u32 = clip.words[0]; p.u32++;
+    *p.u32 = clip.words[1]; p.u32++;
+    *p.u32 = clip.words[2]; p.u32++;
+    *p.u32 = clip.words[3]; p.u32++;
     draw.tag.NLOOP = 18;
-    *p.u32++ = VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG);
-    GIF_COPY(p, draw);
-    *p.u32++ = VIF_UNPACK(VIF_V4_16, 1, VU_BASE | 2);
-    *p.u16++ = 54;
-    *p.u16++ = 0;
-    *p.u16++ = 0;
-    *p.u16++ = 0;
-    *p.u32++ = VIF_UNPACK(VIF_V4_32, 10, VU_BASE | VU_SHAPE);
-    *p.u32++ = 9;
-    *p.u32++ = 0;
-    *p.u32++ = 0;
-    *p.u32++ = 0;
-    PUT_VEC4F(p, 1.0f, 0.0f, 1.0f, 0.0f);
-    PUT_VEC4F(p, -1.0f, 0.0f, 1.0f, 0.0f);
-    PUT_VEC4F(p, -1.0f, -SIN16(FAN_STEP), 0.0f, COS16(FAN_STEP));
-    PUT_VEC4F(p, -1.0f, -COS16(FAN_STEP), 0.0f, COS16(3 * FAN_STEP));
-    PUT_VEC4F(p, -1.0f, 0.0f, -1.0f, 0.0f);
-    PUT_VEC4F(p, 1.0f, 0.0f, -1.0f, 0.0f);
-    PUT_VEC4F(p, 1.0f, SIN16(FAN_STEP), 0.0f, -COS16(FAN_STEP));
-    PUT_VEC4F(p, 1.0f, COS16(FAN_STEP), 0.0f, -COS16(3 * FAN_STEP));
-    PUT_VEC4F(p, 1.0f, 0.0f, 1.0f, 0.0f);
+    *p.u32 = VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG); p.u32++;
+    *p.u32 = draw.words[0]; p.u32++;
+    *p.u32 = draw.words[1]; p.u32++;
+    *p.u32 = draw.words[2]; p.u32++;
+    *p.u32 = draw.words[3]; p.u32++;
+    *p.u32 = VIF_UNPACK(VIF_V4_16, 1, VU_BASE | 2); p.u32++;
+    *p.u16 = 54; p.u16++;
+    *p.u16 = 0; p.u16++;
+    *p.u16 = 0; p.u16++;
+    *p.u16 = 0; p.u16++;
+    *p.u32 = VIF_UNPACK(VIF_V4_32, 10, VU_BASE | VU_SHAPE); p.u32++;
+    *p.u32 = 9; p.u32++;
+    *p.u32 = 0; p.u32++;
+    *p.u32 = 0; p.u32++;
+    *p.u32 = 0; p.u32++;
+    *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++;
+    *p.f32 = -1.0f; p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++;
+    *p.f32 = -1.0f; p.f32++; *p.f32 = -SIN16(FAN_STEP); p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = COS16(FAN_STEP); p.f32++;
+    *p.f32 = -1.0f; p.f32++; *p.f32 = -COS16(FAN_STEP); p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = COS16(3 * FAN_STEP); p.f32++;
+    *p.f32 = -1.0f; p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = -1.0f; p.f32++; *p.f32 = 0.0f; p.f32++;
+    *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = -1.0f; p.f32++; *p.f32 = 0.0f; p.f32++;
+    *p.f32 = 1.0f; p.f32++; *p.f32 = SIN16(FAN_STEP); p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = -COS16(FAN_STEP); p.f32++;
+    *p.f32 = 1.0f; p.f32++; *p.f32 = COS16(FAN_STEP); p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = -COS16(3 * FAN_STEP); p.f32++;
+    *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++; *p.f32 = 1.0f; p.f32++; *p.f32 = 0.0f; p.f32++;
     vpDmaTag_Close(p.voidptr);
     return packet;
 }
@@ -1976,13 +2026,15 @@ void *NuRndrCylMakeData(void)
 {
     NuGif draw, clip;
     VARIPTR p;
-    void *packet = NuRndrBuff[1];
+    void *packet;
 
+    p.voidptr = NuRndrBuff[1];
+    packet = p.voidptr;
     draw.value[0] = GIF_TRIANGLE_TAG;
     draw.value[1] = GIF_TRIANGLE_REGS;
     clip.value[0] = GIF_CLIP_TAG;
     clip.value[1] = GIF_TRIANGLE_REGS;
-    p.voidptr = vpDmaTag_RetEx(packet, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
+    p.voidptr = vpDmaTag_RetEx(p.voidptr, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
     GIF_COPY(p, clip);
     draw.tag.NLOOP = 10;
     *p.u32++ = VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG);
@@ -2112,12 +2164,12 @@ void NuRndrShadowPols(NUMTX *mtx, NuShadowNormal *normals, NUVEC4 *verts, NUVEC 
     rndrstream_fx->ptr.voidptr = vpDmaTag_Close(rndrstream_fx->ptr.voidptr);
 }
 
-/* Orient a shadow fan along the light direction. */
-void *NuRndrShadowLightFanAddr(NUVEC *light, void *packet)
+/* Orient a shadow fan along the light direction and pack it at p (signature is a guess). */
+void *NuRndrShadowLightFanAddr(NUVEC *light, VARIPTR p)
 {
     NuGif draw, clip;
     NUVEC angles;
-    VARIPTR p;
+    void *packet;
     int i;
 
     GetLightAngles(light, &angles.x, &angles.y);
@@ -2128,11 +2180,12 @@ void *NuRndrShadowLightFanAddr(NUVEC *light, void *packet)
     light->z = 1;
     RotateCylinderPoint(light, angles.x, angles.y);
 
+    packet = p.voidptr;
     draw.value[0] = GIF_TRIANGLE_TAG;
     draw.value[1] = GIF_TRIANGLE_REGS;
     clip.value[0] = GIF_CLIP_TAG;
     clip.value[1] = GIF_TRIANGLE_REGS;
-    p.voidptr = vpDmaTag_RetEx(packet, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
+    p.voidptr = vpDmaTag_RetEx(p.voidptr, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
     GIF_COPY(p, clip);
     draw.tag.NLOOP = FAN_VERTICES;
     *p.u32++ = VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG);
@@ -2161,7 +2214,7 @@ void *NuRndrShadowLightFanAddr(NUVEC *light, void *packet)
     return packet;
 }
 
-/* Group shadow casters by object, adjust nearby lights and emit the shadow geometry. */
+/* Group shadow casters by object, adjust nearby lights and emit the shadow geometry (parameter is a guess). */
 void NuRndrShadowStack(NUVEC *direction)
 {
     NUVEC light;
@@ -2249,8 +2302,10 @@ void NuRndrShadowStack(NUVEC *direction)
                         }
                     }
                     if (enabled) {
+                        VARIPTR fanAddr;
                         /* The original reuses the group count as the fan offset here. */
-                        NRFanData = NuRndrShadowLightFanAddr(&light, fans + groups);
+                        fanAddr.dmatag = fans + groups;
+                        NRFanData = NuRndrShadowLightFanAddr(&light, fanAddr);
                         light.x *= 4;
                         light.y *= 4;
                         light.z *= 4;
@@ -2259,9 +2314,10 @@ void NuRndrShadowStack(NUVEC *direction)
                 if (enabled) {
                     if (dist2 > fade * fade) {
                         int faded = (int)(alpha * (farFade - NuFsqrt(dist2)) / (farFade - fade));
-                        alpha = ((127U - faded) << 24) - SHADOW_ALPHA_BIT;
+                        alpha = ((127 - faded) << 24) - SHADOW_ALPHA_BIT;
                     } else {
-                        alpha = ((127 - alpha) << 24) - SHADOW_ALPHA_BIT;
+                        int faded = alpha;
+                        alpha = ((127 - faded) << 24) - SHADOW_ALPHA_BIT;
                     }
                     BEGIN_DIRECT(rndrstream_fx, VIF_FLUSH);
                     GIF_BEGIN(rndrstream_fx);
@@ -2392,10 +2448,14 @@ int NuHGobjRndrMtxDwa(NUHGOBJ *obj, NUMTX *place, int n, short *layers,
 void NuHGobjEval(NUHGOBJ *obj, int n, NUJOINTANIM *joints, NUMTX *matrices)
 {
     unsigned char i;
-    NUMTX local, *transform;
+    /* The original retains the scale array and sentinel from NuHGobjEvalAnim. */
+    NUVEC scale[MAX_JOINTS];
     NUJOINTANIM *overrides[MAX_JOINTS];
+    NUANGVEC angles;
+    NUMTX local, rotation, *transform;
 
     memset(overrides, 0, sizeof(overrides));
+    scale[NO_JOINT].z = scale[NO_JOINT].y = scale[NO_JOINT].x = 1.0f;
     if (n) {
         for (i = 0; i < n; i++) {
             if (joints[i].joint_id < obj->num_joint_ixs) {
@@ -2408,17 +2468,15 @@ void NuHGobjEval(NUHGOBJ *obj, int n, NUJOINTANIM *joints, NUMTX *matrices)
     for (i = 0; i < obj->num_joints; i++) {
         NUMTX *out = &matrices[i];
         NUJOINTANIM *joint = n ? overrides[i] : NULL;
+        transform = &local;
         if (joint) {
-            NUMTX rotation;
-            NUANGVEC angles;
             local = obj->T[i];
             angles.x = joint->rx * NU_ANGLES_PER_RAD;
             angles.y = joint->ry * NU_ANGLES_PER_RAD;
             angles.z = joint->rz * NU_ANGLES_PER_RAD;
             NuMtxSetRotateXYZVU0(&rotation, &angles);
             NuMtxTranslate(&rotation, (NUVEC *)&joint->tx);
-            NuMtxMulVU0(&local, &rotation, &local);
-            transform = &local;
+            NuMtxMulVU0(transform, &rotation, transform);
         } else {
             transform = &obj->T[i];
         }
@@ -2500,15 +2558,15 @@ void NuHGobjEvalAnim2(NUHGOBJ *obj, NUANIMDATA2 *anim, float frame, int n, NUJOI
     for (i = 0; i < obj->num_joints; i++) {
         NUMTX *out = &matrices[i];
         NUJOINTANIM *joint = n ? overrides[i] : NULL;
-        NUVEC *jointScale = &scale[i];
         int flags = anim->curvesetflags[i];
-        int base = anim->ncurves * i;
-        NuAnimCurve2SetApplyToJoint(anim->curves + base, anim->curveflags + base, flags, &time,
-                                    &obj->joints[i], jointScale, &scale[obj->joints[i].parent_ix], &local, joint);
+        NuAnimCurve2SetApplyToJoint(&anim->curves[anim->ncurves * i], &anim->curveflags[anim->ncurves * i],
+                                    flags, &time, &obj->joints[i], &scale[i],
+                                    &scale[obj->joints[i].parent_ix], &local, joint);
         transform = &local;
         if (obj->joints[i].parent_ix == NO_JOINT) {
             if (flags & CURVE_UNIT_SCALE) {
-                jointScale->z = jointScale->y = jointScale->x = 1.0f;
+                NUVEC *s = &scale[i];
+                s->x = s->y = s->z = 1.0f;
             }
             *out = *transform;
         } else {
@@ -2883,19 +2941,22 @@ void NuHGobjEvalAnimBlend(NUHGOBJ *obj, NUANIMDATA *anim, float frame,
     }
 }
 
-/* Build joint matrices from two blended animations. */
+/* Build joint matrices from two blended packed animations. */
 void NuHGobjEvalAnimBlend2(NUHGOBJ *obj, NUANIMDATA2 *anim, float frame,
                            NUANIMDATA2 *second, float frame2, float blend,
                            int n, NUJOINTANIM *joints, NUMTX *matrices)
 {
     unsigned char i;
-    NUMTX local;
+    NUMTX local, *transform;
     NUVEC scale[MAX_JOINTS];
+    /* The original declares and initializes a second unused scale array. */
+    NUVEC scale2[MAX_JOINTS];
     NUANIMTIME time, time2;
     NUJOINTANIM *overrides[MAX_JOINTS];
 
     memset(overrides, 0, sizeof(overrides));
     scale[NO_JOINT].z = scale[NO_JOINT].y = scale[NO_JOINT].x = 1.0f;
+    scale2[NO_JOINT].z = scale2[NO_JOINT].y = scale2[NO_JOINT].x = 1.0f;
     NuAnimData2CalcTime(anim, frame, &time);
     NuAnimData2CalcTime(second, frame2, &time2);
     if (n) {
@@ -2910,19 +2971,21 @@ void NuHGobjEvalAnimBlend2(NUHGOBJ *obj, NUANIMDATA2 *anim, float frame,
     for (i = 0; i < obj->num_joints; i++) {
         NUMTX *out = &matrices[i];
         NUJOINTANIM *joint = n ? overrides[i] : NULL;
-        int base = anim->ncurves * i;
         int flags = anim->curvesetflags[i];
-        int base2 = second->ncurves * i;
-        NuAnimCurve2SetApplyBlendToJoint2(anim->curves + base, anim->curveflags + base, flags, &time,
-                                         second->curves + base2, second->curveflags + base2,
-                                         second->curvesetflags[i], &time2, blend, &obj->joints[i],
-                                         &scale[i], &scale[obj->joints[i].parent_ix], &local, joint);
+        NuAnimCurve2SetApplyBlendToJoint2(&anim->curves[anim->ncurves * i], &anim->curveflags[anim->ncurves * i],
+                                          flags, &time,
+                                          &second->curves[second->ncurves * i], &second->curveflags[second->ncurves * i],
+                                          second->curvesetflags[i], &time2, blend, &obj->joints[i],
+                                          &scale[i], &scale[obj->joints[i].parent_ix], &local, joint);
+        transform = &local;
         if (obj->joints[i].parent_ix == NO_JOINT) {
-            if (flags & CURVE_UNIT_SCALE)
-                scale[i].z = scale[i].y = scale[i].x = 1.0f;
-            *out = local;
+            if (flags & CURVE_UNIT_SCALE) {
+                NUVEC *s = &scale[i];
+                s->x = s->y = s->z = 1.0f;
+            }
+            *out = *transform;
         } else {
-            NuMtxMulVU0(out, &local, &matrices[obj->joints[i].parent_ix]);
+            NuMtxMulVU0(out, transform, &matrices[obj->joints[i].parent_ix]);
         }
     }
 }
@@ -3156,10 +3219,10 @@ int NuRndrLine3d(NUVTX_TC1 *v, NUMTL *mtl, NUMTX *mtx)
 void NuRndrLine3dDbgFlush(void)
 {
     NUVEC4 p[2], clip[2];
-    NUMTX *screen, *vp;
     int code[2];
-    unsigned i;
     int j;
+    NUMTX *screen, *vp;
+    unsigned i;
 
     if (!LineCnt3dDbg && !LineCnt2dDbg)
         return;
@@ -3179,7 +3242,7 @@ void NuRndrLine3dDbgFlush(void)
         p[1].x = line3dbbuf[i].to.x;
         p[1].y = line3dbbuf[i].to.y;
         p[1].z = line3dbbuf[i].to.z;
-        p[0].w = p[1].w = 1.0f;
+        p[1].w = p[0].w = 1.0f;
         code[0] = NuCameraClipTestPoints((NUVEC *)&p[0], 1, NULL);
         code[1] = NuCameraClipTestPoints((NUVEC *)&p[1], 1, NULL);
         if (code[0] & code[1])
@@ -3201,7 +3264,8 @@ void NuRndrLine3dDbgFlush(void)
             float q = 1.0f / p[j].w;
             PUT_STQ(rndrstream_2d->ptr, 0.0f, 0.0f, 1.0f);
             PUT_RGBA(rndrstream_2d->ptr, line3dbbuf[i].colour);
-            PUT_XYZ(rndrstream_2d->ptr, fptoui((int)p[j].x * q), fptoui((int)p[j].y * q), fptoui((int)p[j].z * q));
+            /* The original casts each coordinate to int before multiplying by q. */
+            PUT_XYZ(rndrstream_2d->ptr, (int)p[j].x * q, (int)p[j].y * q, (int)p[j].z * q);
         }
     }
     for (i = 0; i < LineCnt2dDbg; i++) {
@@ -3214,7 +3278,8 @@ void NuRndrLine3dDbgFlush(void)
     }
     GIF_END(rndrstream_2d);
     STREAM_END(rndrstream_2d);
-    LineCnt2dDbg = LineCnt3dDbg = 0;
+    LineCnt2dDbg = 0;
+    LineCnt3dDbg = 0;
 }
 
 /* Queue a debug line in GS coordinates. */
@@ -3867,8 +3932,6 @@ void NuRndrWater(int paused)
     NUVEC4 edge, farEdge;
     NUMTX *projection;
     int angle, i, j;
-    int x0, x1, y0, y1, nextColumn;
-    float u0, u1, v0, v1;
 
     if (NuRndrHackWaterLevel) {
         NuRndrWaterLevel = NuRndrHackWaterLevel;
@@ -3926,8 +3989,8 @@ void NuRndrWater(int paused)
         GIF_END(rndrstream_3d);
         STREAM_END(rndrstream_3d);
         rndrstream_3d = rndrstream_3d_u;
-        rndrstream_3d->mtl = NULL;
         rndrstream_3d->tid = 0;
+        rndrstream_3d->mtl = NULL;
         NuRndrEndSceneEx(0);
     }
 
@@ -3938,35 +4001,34 @@ void NuRndrWater(int paused)
             rndrstream_3d->ptr.voidptr = gsBeginGifPacket(rndrstream_3d->ptr.voidptr, 0, 1, 1,
                 GS_TRI_STRIP, GIF_PACKED, 9, GS_RGBAQ, GS_ST, GS_XYZ2, GS_ST, GS_XYZ2,
                 GS_ST, GS_XYZ2, GS_ST, GS_XYZ2);
-            nextColumn = i + 1;
             for (j = 0; j < WATER_ROWS; j++) {
-                int nextRow = j + 1;
-                int dx00, dy00, dx10, dy10, dx01, dy01, dx11, dy11;
-                u0 = i * WATER_CELL_WIDTH / WATER_TEXTURE_W;
-                v0 = (j << 4) / WATER_TEXTURE_H;
-                u1 = nextColumn * WATER_CELL_WIDTH / WATER_TEXTURE_W;
-                v1 = (nextRow << 4) / WATER_TEXTURE_H;
-                x0 = (i << WATER_CELL_X_SHIFT) + TARGET_X;
-                x1 = (nextColumn << WATER_CELL_X_SHIFT) + TARGET_X;
-                y0 = (j << WATER_CELL_Y_SHIFT) + TARGET_Y;
-                y1 = (nextRow << WATER_CELL_Y_SHIFT) + TARGET_Y;
-                dx00 = (int)(SIN16(watertab[j][i].du) * waveampx) - 8;
-                dy00 = (int)(COS16(watertab[j][i].dv) * waveampy) - 8;
-                dx10 = (int)(SIN16(watertab[j][nextColumn].du) * waveampx) - 8;
-                dy10 = (int)(COS16(watertab[j][nextColumn].dv) * waveampy) - 8;
-                dx01 = (int)(SIN16(watertab[nextRow][i].du) * waveampx) - 8;
-                dy01 = (int)(COS16(watertab[nextRow][i].dv) * waveampy) - 8;
-                dx11 = (int)(SIN16(watertab[nextRow][nextColumn].du) * waveampx) - 8;
-                dy11 = (int)(COS16(watertab[nextRow][nextColumn].dv) * waveampy) - 8;
+                int dx, dy;
+                int x00, y00, x10, y10, x01, y01, x11, y11;
+                dx = (int)(SIN16(watertab[j][i].du) * waveampx) - 8;
+                dy = (int)(COS16(watertab[j][i].dv) * waveampy) - 8;
+                x00 = (i << WATER_CELL_X_SHIFT) + TARGET_X + dx;
+                y00 = (j << WATER_CELL_Y_SHIFT) + TARGET_Y + dy;
+                dx = (int)(SIN16(watertab[j][i + 1].du) * waveampx) - 8;
+                dy = (int)(COS16(watertab[j][i + 1].dv) * waveampy) - 8;
+                x10 = ((i + 1) << WATER_CELL_X_SHIFT) + TARGET_X + dx;
+                y10 = (j << WATER_CELL_Y_SHIFT) + TARGET_Y + dy;
+                dx = (int)(SIN16(watertab[j + 1][i].du) * waveampx) - 8;
+                dy = (int)(COS16(watertab[j + 1][i].dv) * waveampy) - 8;
+                x01 = (i << WATER_CELL_X_SHIFT) + TARGET_X + dx;
+                y01 = ((j + 1) << WATER_CELL_Y_SHIFT) + TARGET_Y + dy;
+                dx = (int)(SIN16(watertab[j + 1][i + 1].du) * waveampx) - 8;
+                dy = (int)(COS16(watertab[j + 1][i + 1].dv) * waveampy) - 8;
+                x11 = ((i + 1) << WATER_CELL_X_SHIFT) + TARGET_X + dx;
+                y11 = ((j + 1) << WATER_CELL_Y_SHIFT) + TARGET_Y + dy;
                 PUT_RGBA(rndrstream_3d->ptr, GS_WHITE);
-                PUT_STQ(rndrstream_3d->ptr, u0, v0, 1);
-                PUT_XYZ(rndrstream_3d->ptr, x0 + dx00, y0 + dy00, WATER_DEPTH);
-                PUT_STQ(rndrstream_3d->ptr, u1, v0, 1);
-                PUT_XYZ(rndrstream_3d->ptr, x1 + dx10, y0 + dy10, WATER_DEPTH);
-                PUT_STQ(rndrstream_3d->ptr, u0, v1, 1);
-                PUT_XYZ(rndrstream_3d->ptr, x0 + dx01, y1 + dy01, WATER_DEPTH);
-                PUT_STQ(rndrstream_3d->ptr, u1, v1, 1);
-                PUT_XYZ(rndrstream_3d->ptr, x1 + dx11, y1 + dy11, WATER_DEPTH);
+                PUT_STQ(rndrstream_3d->ptr, i * WATER_CELL_WIDTH / WATER_TEXTURE_W, (j << 4) / WATER_TEXTURE_H, 1);
+                PUT_XYZ(rndrstream_3d->ptr, x00, y00, WATER_DEPTH);
+                PUT_STQ(rndrstream_3d->ptr, (i + 1) * WATER_CELL_WIDTH / WATER_TEXTURE_W, (j << 4) / WATER_TEXTURE_H, 1);
+                PUT_XYZ(rndrstream_3d->ptr, x10, y10, WATER_DEPTH);
+                PUT_STQ(rndrstream_3d->ptr, i * WATER_CELL_WIDTH / WATER_TEXTURE_W, ((j + 1) << 4) / WATER_TEXTURE_H, 1);
+                PUT_XYZ(rndrstream_3d->ptr, x01, y01, WATER_DEPTH);
+                PUT_STQ(rndrstream_3d->ptr, (i + 1) * WATER_CELL_WIDTH / WATER_TEXTURE_W, ((j + 1) << 4) / WATER_TEXTURE_H, 1);
+                PUT_XYZ(rndrstream_3d->ptr, x11, y11, WATER_DEPTH);
             }
             GIF_END(rndrstream_3d);
         }
@@ -4066,7 +4128,6 @@ void *NuRndrShadowLightFan(void)
     int i;
     float *start = NULL;
     NUVEC *light = &curlight;
-    void *packet;
 
     NuRndrShadFanBuff = 0;
 
@@ -4078,13 +4139,12 @@ void *NuRndrShadowLightFan(void)
     light->z = 1;
     RotateCylinderPoint(light, angles.x, angles.y);
 
+    draw.value[0] = GIF_TRIANGLE_TAG;
+    draw.value[1] = GIF_TRIANGLE_REGS;
+    clip.value[0] = GIF_CLIP_TAG;
+    clip.value[1] = GIF_TRIANGLE_REGS;
     if (!nurndr_lightfan) {
-        packet = &NuRndrBuff[2][NuRndrShadFanBuff];
-        draw.value[0] = GIF_TRIANGLE_TAG;
-        draw.value[1] = GIF_TRIANGLE_REGS;
-        clip.value[0] = GIF_CLIP_TAG;
-        clip.value[1] = GIF_TRIANGLE_REGS;
-        p.voidptr = vpDmaTag_RetEx(packet, 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
+        p.voidptr = vpDmaTag_RetEx(&NuRndrBuff[2][NuRndrShadFanBuff], 0, VIF_UNPACK(VIF_V4_32, 1, VU_OT_CLIP));
         GIF_COPY(p, clip);
         draw.tag.NLOOP = FAN_VERTICES;
         *p.u32++ = VIF_UNPACK(VIF_V4_32, 1, VU_BASE | VU_OT_TAG);
@@ -4099,10 +4159,11 @@ void *NuRndrShadowLightFan(void)
         *p.u32++ = 0;
         *p.u32++ = 0;
         *p.u32++ = 0;
-        start = p.f32;
-    } else {
-        p.f32 = nurndr_lightfan;
     }
+    if (!nurndr_lightfan)
+        start = p.f32;
+    else
+        p.f32 = nurndr_lightfan;
     for (i = 0; i < FAN_SIDES; i++) {
         lightfan[i].x = COS16(i * FAN_STEP);
         lightfan[i].y = -SIN16(i * FAN_STEP);
@@ -4128,7 +4189,7 @@ void NuRndrShadowStencil(int paused, NUVEC *pos)
     NUVEC4 v;
     NUMTX *projection;
     NUVEC *points, *p;
-    float nearest, scale, wave;
+    float dist, wave;
     int i, mask;
 
     NuRndrShadBox[0].x = 0;
@@ -4139,23 +4200,23 @@ void NuRndrShadowStencil(int paused, NUVEC *pos)
         return;
 
     mask = -1;
-    nearest = 1000000.0f;
+    dist = 1000000.0f;
     points = NULL;
     for (i = 0; i < NuRndrShadMaskCount; i++) {
-        float dx, dz, dist;
+        float dx, dz, d;
         p = (NUVEC *)NuRndrShadMasks[i]->pts;
         dx = p->x - pos->x;
         dz = p->z - pos->z;
-        dist = dx * dx + dz * dz;
-        if (dist < nearest) {
-            nearest = dist;
+        d = dx * dx + dz * dz;
+        if (d < dist) {
+            dist = d;
             points = p;
             mask = i;
         }
     }
     if (mask < 0)
         return;
-    if (nearest > SHADOW_MASK_RANGE * SHADOW_MASK_RANGE) {
+    if (dist > SHADOW_MASK_RANGE * SHADOW_MASK_RANGE) {
         shadstorecnt = 0;
         return;
     }
@@ -4171,15 +4232,15 @@ void NuRndrShadowStencil(int paused, NUVEC *pos)
     }
     light.x = points[0].x - light.x / (NuRndrShadMasks[mask]->len - 2);
     light.z = points[0].z - light.z / (NuRndrShadMasks[mask]->len - 2);
-    scale = 2.0f / NuFsqrt(light.x * light.x + light.z * light.z);
-    light.x *= scale;
-    light.z *= scale;
+    dist = 2.0f / NuFsqrt(light.x * light.x + light.z * light.z);
+    light.x *= dist;
+    light.z *= dist;
     wave = COS16(cursin2) * 0.5f + SIN16(cursin);
     light.x = pos->x - points[0].x - light.x - wave * (points[0].x - points[1].x) * 0.15f;
     light.z = pos->z - points[0].z - light.z - wave * (points[0].z - points[1].z) * 0.15f;
-    scale = 2.0f / NuFsqrt(light.x * light.x + light.z * light.z);
-    light.x *= scale;
-    light.z *= scale;
+    dist = 2.0f / NuFsqrt(light.x * light.x + light.z * light.z);
+    light.x *= dist;
+    light.z *= dist;
     light.y = -0.2f;
 
     projection = NuCameraGetVPCSMtx();
@@ -4219,7 +4280,7 @@ void NuRndrShadowStencil(int paused, NUVEC *pos)
 void NuRndrFx(int paused, NUVEC *pos)
 {
     if (NuRndrBeginSceneEx(DISPLAY_TARGET, DEFAULT_DEPTH, 0)) {
-        NuLgtFlareDraw(paused, pos);
+        NuLgtFlareDraw(paused);
         NuLgtLaserDraw(paused);
         NuLgtLaserSprDraw(paused);
         NuLgtArcLaserDraw(paused);
@@ -4240,75 +4301,80 @@ void NuRndrTrail(int head, TRAIL *trail, int size)
     /* Only positions and diffuse colours are written here in the original. */
     NUVTX_TC1 vertices[MAX_FX_VERTS];
     int count = 0, last = -1, intensity = 0, start = 0;
-    int i, index, prior, mask = size - 1;
-    int limit = head + 1 - size;
+    int end = head + 1;
+    int index, prior;
 
-    for (i = head; i > limit; i--) {
-        index = i & mask;
-        if (trail[index].pos1.x == TRAIL_BREAK) {
+    for (; head > end - size; head--) {
+        index = head & (size - 1);
+        if (trail[index].pos1.x != TRAIL_BREAK) {
+            if (last != -1) {
+                int prev1 = (head - 1) & (size - 1);
+                int prev2 = (head - 2) & (size - 1);
+                int next = trail[index].intensity;
+
+                prior = intensity;
+                if (trail[prev1].pos1.x == TRAIL_BREAK || head - 1 <= end - size)
+                    intensity = 0;
+                else if (trail[prev2].pos1.x == TRAIL_BREAK || start)
+                    intensity = ((next >> 24) / 2) << 24;
+                else
+                    intensity = next;
+                start = 0;
+                vertices[count].pnt = trail[last].pos1;
+                vertices[count + 1].pnt = trail[index].pos1;
+                vertices[count + 2].pnt.x = (trail[last].pos2.x - trail[last].pos1.x) * 0.25f + trail[last].pos1.x;
+                vertices[count + 2].pnt.y = (trail[last].pos2.y - trail[last].pos1.y) * 0.25f + trail[last].pos1.y;
+                vertices[count + 2].pnt.z = (trail[last].pos2.z - trail[last].pos1.z) * 0.25f + trail[last].pos1.z;
+                vertices[count + 3].pnt.x = (trail[index].pos2.x - trail[index].pos1.x) * 0.25f + trail[index].pos1.x;
+                vertices[count + 3].pnt.y = (trail[index].pos2.y - trail[index].pos1.y) * 0.25f + trail[index].pos1.y;
+                vertices[count + 3].pnt.z = (trail[index].pos2.z - trail[index].pos1.z) * 0.25f + trail[index].pos1.z;
+                if (prior < 0) {
+                    vertices[count].diffuse = -prior;
+                    vertices[count + 2].diffuse = 0;
+                } else {
+                    vertices[count].diffuse = prior + RGB_WHITE;
+                    vertices[count + 2].diffuse = RGB_WHITE;
+                }
+                if (intensity < 0) {
+                    vertices[count + 1].diffuse = -intensity;
+                    vertices[count + 3].diffuse = 0;
+                } else {
+                    vertices[count + 1].diffuse = intensity + RGB_WHITE;
+                    vertices[count + 3].diffuse = RGB_WHITE;
+                }
+                count += 4;
+                vertices[count].pnt = trail[last].pos2;
+                vertices[count + 1].pnt = trail[index].pos2;
+                vertices[count + 2].pnt.x = (trail[last].pos1.x - trail[last].pos2.x) * 0.25f + trail[last].pos2.x;
+                vertices[count + 2].pnt.y = (trail[last].pos1.y - trail[last].pos2.y) * 0.25f + trail[last].pos2.y;
+                vertices[count + 2].pnt.z = (trail[last].pos1.z - trail[last].pos2.z) * 0.25f + trail[last].pos2.z;
+                vertices[count + 3].pnt.x = (trail[index].pos1.x - trail[index].pos2.x) * 0.25f + trail[index].pos2.x;
+                vertices[count + 3].pnt.y = (trail[index].pos1.y - trail[index].pos2.y) * 0.25f + trail[index].pos2.y;
+                vertices[count + 3].pnt.z = (trail[index].pos1.z - trail[index].pos2.z) * 0.25f + trail[index].pos2.z;
+                if (prior < 0) {
+                    vertices[count].diffuse = TRAIL_EDGE_COLOUR - prior;
+                    vertices[count + 2].diffuse = RGB_WHITE;
+                } else {
+                    vertices[count].diffuse = prior;
+                    vertices[count + 2].diffuse = 0;
+                }
+                if (intensity < 0) {
+                    vertices[count + 1].diffuse = RGB_WHITE - intensity;
+                    vertices[count + 3].diffuse = RGB_WHITE;
+                } else {
+                    vertices[count + 1].diffuse = intensity;
+                    vertices[count + 3].diffuse = 0;
+                }
+                count += 4;
+                last = index;
+            } else {
+                last = index;
+                intensity = 0;
+                start = 1;
+            }
+        } else {
             last = -1;
-            continue;
         }
-        if (last == -1) {
-            last = index;
-            intensity = 0;
-            start = 1;
-            continue;
-        }
-        prior = intensity;
-        intensity = trail[index].intensity;
-        if (trail[(i - 1) & mask].pos1.x == TRAIL_BREAK || i - 1 <= limit)
-            intensity = 0;
-        else if (trail[(i - 2) & mask].pos1.x == TRAIL_BREAK || start)
-            intensity = ((intensity >> 24) / 2) << 24;
-        start = 0;
-        vertices[count].pnt = trail[last].pos1;
-        vertices[count + 1].pnt = trail[index].pos1;
-        vertices[count + 2].pnt.x = (trail[last].pos2.x - trail[last].pos1.x) * 0.25f + trail[last].pos1.x;
-        vertices[count + 2].pnt.y = (trail[last].pos2.y - trail[last].pos1.y) * 0.25f + trail[last].pos1.y;
-        vertices[count + 2].pnt.z = (trail[last].pos2.z - trail[last].pos1.z) * 0.25f + trail[last].pos1.z;
-        vertices[count + 3].pnt.x = (trail[index].pos2.x - trail[index].pos1.x) * 0.25f + trail[index].pos1.x;
-        vertices[count + 3].pnt.y = (trail[index].pos2.y - trail[index].pos1.y) * 0.25f + trail[index].pos1.y;
-        vertices[count + 3].pnt.z = (trail[index].pos2.z - trail[index].pos1.z) * 0.25f + trail[index].pos1.z;
-        if (prior < 0) {
-            vertices[count].diffuse = -prior;
-            vertices[count + 2].diffuse = 0;
-        } else {
-            vertices[count].diffuse = prior + RGB_WHITE;
-            vertices[count + 2].diffuse = RGB_WHITE;
-        }
-        if (intensity < 0) {
-            vertices[count + 1].diffuse = -intensity;
-            vertices[count + 3].diffuse = 0;
-        } else {
-            vertices[count + 1].diffuse = intensity + RGB_WHITE;
-            vertices[count + 3].diffuse = RGB_WHITE;
-        }
-        count += 4;
-        vertices[count].pnt = trail[last].pos2;
-        vertices[count + 1].pnt = trail[index].pos2;
-        vertices[count + 2].pnt.x = (trail[last].pos1.x - trail[last].pos2.x) * 0.25f + trail[last].pos2.x;
-        vertices[count + 2].pnt.y = (trail[last].pos1.y - trail[last].pos2.y) * 0.25f + trail[last].pos2.y;
-        vertices[count + 2].pnt.z = (trail[last].pos1.z - trail[last].pos2.z) * 0.25f + trail[last].pos2.z;
-        vertices[count + 3].pnt.x = (trail[index].pos1.x - trail[index].pos2.x) * 0.25f + trail[index].pos2.x;
-        vertices[count + 3].pnt.y = (trail[index].pos1.y - trail[index].pos2.y) * 0.25f + trail[index].pos2.y;
-        vertices[count + 3].pnt.z = (trail[index].pos1.z - trail[index].pos2.z) * 0.25f + trail[index].pos2.z;
-        if (prior < 0) {
-            vertices[count].diffuse = TRAIL_EDGE_COLOUR - prior;
-            vertices[count + 2].diffuse = RGB_WHITE;
-        } else {
-            vertices[count].diffuse = prior;
-            vertices[count + 2].diffuse = 0;
-        }
-        if (intensity < 0) {
-            vertices[count + 1].diffuse = RGB_WHITE - intensity;
-            vertices[count + 3].diffuse = RGB_WHITE;
-        } else {
-            vertices[count + 1].diffuse = intensity;
-            vertices[count + 3].diffuse = 0;
-        }
-        count += 4;
-        last = index;
     }
     if (count) {
         LINK_MTL(rndrstream_fx, NuLightAddMat);
@@ -5277,7 +5343,33 @@ sceGsFrame *NuRndrGetGsFrame(void)
 /* Build the VU packet for a single channel. */
 void *NuRndrFxBlueOrGreenData(int code, FxBlueOrGreenData *data)
 {
-    return BuildColourPacket(code, data);
+    VARIPTR p;
+    NuGif header;
+    void *packet = NuRndrStreamAlloc(16);
+
+    p.voidptr = vpDmaTag_RetEx(packet, VIF_FLUSHA, VIF_UNPACK(VIF_V4_32, 4, VU_BASE));
+    header.value[0] = FX_TAG_COLOUR;
+    *p.u32++ = header.words[0];
+    *p.u32++ = header.words[1];
+    *p.u32++ = GS_RGBAQ;
+    *p.u32++ = 0;
+    header.value[0] = FX_TAG_ST;
+    *p.u32++ = header.words[0];
+    *p.u32++ = header.words[1];
+    *p.u32++ = FX_ST_REGS;
+    *p.u32++ = 0;
+    *p.f32++ = data->x;
+    *p.f32++ = data->y;
+    *p.f32++ = data->w;
+    *p.f32++ = data->h;
+    *p.f32++ = data->xoff;
+    *p.u32++ = 0;
+    *p.u32++ = 0;
+    *p.u32++ = 0;
+    *p.u32++ = VIF_MSCAL(code);
+    *p.u32++ = VIF_FLUSHA;
+    vpDmaTag_Close(p.voidptr);
+    return packet;
 }
 
 /* Release both ordering table allocations. */

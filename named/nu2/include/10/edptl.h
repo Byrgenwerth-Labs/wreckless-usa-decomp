@@ -1,7 +1,8 @@
 #ifndef EDPTL_H
 #define EDPTL_H
 
-#include "nu2.h"
+#include "edbits.h"
+#include "edfile.h"
 
 #define EDPP_MAX_PTLS 1024
 #define EDPP_MAX_TYPES 256
@@ -90,15 +91,20 @@ typedef struct {
 
 /* Editor UI toggle item record (partial layout). Struct and field names are ours. */
 typedef struct {
-    int pad0[3];            /* 0x00 */
-    unsigned int id;        /* 0x0C */
-    unsigned int state : 1; /* 0x10 */
+    int pad0[3];             /* 0x00 */
+    unsigned int id;         /* 0x0C */
+    unsigned char state : 1; /* 0x10 */
 } EdToggleItem;
 
 /* Editor UI item creation style/colour block (0x10 bytes, guess). Struct and field names are ours. */
 typedef struct {
     unsigned int col[4];
 } EdItemStyle;
+
+/* Our names for the three local menu palettes. */
+#define ED_STYLE_DEFAULT  { { 0x80000000, 0x80ff0000, 0x80808080, 0x80404040 } }
+#define ED_STYLE_MESSAGE  { { 0x800000c0, 0x80ff0000, 0x80808080, 0x80404040 } }
+#define ED_STYLE_DISABLED { { 0x80303030, 0x80ff0000, 0x80808080, 0x80404040 } }
 
 /* Gradient picker control point (0x24 bytes). Struct and field names are ours. */
 typedef struct {
@@ -120,20 +126,12 @@ extern void (*gencodetab[])();
 extern int debris_render_group;
 extern int freeDmaDebType;
 extern PartHeader *DmaDebTypes[];
-extern char edbits_particle_page;
-extern char edbits_general_save_directory[];
-extern char edbits_general_save_name[];
-extern char edbits_general_save_extension[];
-extern char edbits_level_save_directory[];
-extern char edbits_level_save_name[];
-extern char edbits_level_save_extension[];
 extern NUFNT *app_fnt;
 extern EdItemStyle edblack;
 extern EdItemStyle edgrey;
 extern EdMenuItem *edui_last_item;
 extern NUVEC entry_position;
 extern NUCAMERA global_camera;
-extern int edSfxAllCount;
 
 /* Particle editor globals */
 extern int edpp_types_used;
@@ -172,7 +170,7 @@ extern EdSliderItem *grad_jib_y_freq_item;
 extern EdSliderItem *grad_jib_y_amp_item;
 extern EdGradItem *coll_env_item;
 extern int edpp_page_used[8];
-extern int edpp_page_scene[8];
+extern NUGSCENE *edpp_page_scene[8];
 extern int edpp_copy_source[EDPP_MAX_COPY_SOURCES];
 extern EdppPtl edpp_ptls[EDPP_MAX_PTLS];
 extern NUVEC edpp_cam_pos;
@@ -191,7 +189,6 @@ extern EdMenu *ptloptmenu;
 extern EdMenu *ptlgcodemenu;
 extern EdMenu *ptlvaremitmenu;
 extern EdMenu *ptlvarstartmenu; /* guess: unnamed symbol at 0x004655e8 */
-extern EdMenu *edpp_change_name_menu; /* guess: unnamed symbol at 0x0046560c */
 extern EdMenu *namemenu;
 extern EdMenu *changegenratemenu;
 extern EdMenu *etimemenu;
@@ -251,27 +248,23 @@ void AddDebrisEffect(int *key, int type, float x, float y, float z);
 int LookupDebrisEffectPage(char *name, char page);
 void DebFreeInstantly(int *key);
 void DebReAlloc(debkeydatatype *keydata, int count);
-void DebUpdateEffect(debinftype *info); /* guess: symbol at 0x00216370 hidden behind gcc2_compiled. */
+void GenericDebinfoDmaTypeUpdate(debinftype *info);
 void DebrisOrientation(int key, short rotz, short roty);
 void DebrisEmitterOrientation(int key, short emitrotz, short emitroty);
 void DebrisStartOffset(int key, int offset);
 void DebrisSetTrigger(int key, int trigger_type, int trigger_id, float trigger_var);
 void DebrisReflectionOrientation(int key, short refrotz, short refroty, float refoff, float refbounce);
 void DebrisSetGroupID(int key, short group_id);
-void DebrisSetRoomID(int key, int room_id);
+void DebrisSetRoomID(int key, NUGSCENE *scene);
 void DebrisEmiterPos(int key, float x, float y, float z);
-void edbitsDrawCube(float x, float y, float z, float sx, float sy, float sz,
-                    int rotz1, int roty1, int rotz2, int roty2, int colour, NUMTL *mtl);
-void edbitsDrawDiagonalCross(float x, float y, float z, float size, unsigned int colour, NUMTL *mtl);
-char *edbitsGetSoundName(int id);
-void edcamDoInput(void); /* guess: symbol at 0x00241798 hidden behind gcc2_compiled. */
+void edcamMove(void);
 void edcamSet(void);
 void edcamSetPos(NUVEC *pos);
 void edcamSetPosAng(NUVEC *pos, NUANG ax, NUANG ay);
 void edcamGetPosAng(NUVEC *pos, NUANG *ax, NUANG *ay);
 void edcamGetPosAngSnap(NUVEC *pos, NUANG *ax, NUANG *ay);
 void eduiMenuRender(EdMenu *menu);
-void eduiMenuProcess(EdMenu *menu, NUPAD *pad);
+void eduiMenuProcess(EdMenu *menu, NUPAD *pad, float step);
 int eduiGradPickRead(EdGradItem *item, EdGradPoint *points, int max_points);
 void eduiGradStageDelete(EdGradItem *item, void *stage);
 void eduiGradStageAddRGB(EdGradItem *item, float t, float r, float g, float b);
@@ -280,20 +273,20 @@ void eduiMenuDestroy(EdMenu *menu);
 int eduiMenuAttach(EdMenu *parent, EdMenu *child);
 void eduiMenuDetach(EdMenu *menu);
 int eduiMenuAddItem(EdMenu *menu, EdMenuItem *item);
-EdMenuItem *eduiItemSelCreate(int id, void *colour, int flags, int arg3,
+EdMenuItem *eduiItemSelCreate(int id, EdItemStyle *style, int flags, int arg3,
                               void (*cb)(), char *title);
-EdMenuItem *eduiItemCheckCreate(int id, void *colour, int checked, int flags,
+EdMenuItem *eduiItemCheckCreate(int id, EdItemStyle *style, int checked, int flags,
                                 void (*cb)(), char *title);
-EdMenuItem *eduiItemToggleCreate(int id, void *colour, int state, int flags,
+EdMenuItem *eduiItemToggleCreate(int id, EdItemStyle *style, int state, int flags,
                                  void (*cb)(), char *title);
-EdMenuItem *eduiItemGradPickCreate(int id, void *colour, void (*cb)(), char *title);
-EdMenuItem *eduiItemGreyGradPickCreate(int id, void *colour, void (*cb)(), char *title);
-EdMenuItem *eduiItemTexturePickCreate(int id, void *colour, void (*cb)(), char *title);
-EdMenuItem *eduiItemTextPickCreate(int id, void *colour, void (*cb)(), char *title);
-EdMenuItem *eduiItemSliderCreate(int id, void *colour, int flags,
+EdMenuItem *eduiItemGradPickCreate(int id, EdItemStyle *style, void (*cb)(), char *title);
+EdMenuItem *eduiItemGreyGradPickCreate(int id, EdItemStyle *style, void (*cb)(), char *title);
+EdMenuItem *eduiItemTexturePickCreate(int id, EdItemStyle *style, void (*cb)(), char *title);
+EdMenuItem *eduiItemTextPickCreate(int id, EdItemStyle *style, void (*cb)(), char *title);
+EdMenuItem *eduiItemSliderCreate(int id, EdItemStyle *style, int flags,
                                  void (*cb)(),
                                  float min, float max, float val, char *title);
-EdMenuItem *eduiItemSliderCreateInt(int id, void *colour, int flags,
+EdMenuItem *eduiItemSliderCreateInt(int id, EdItemStyle *style, int flags,
                                     void (*cb)(),
                                     int min, int max, int val, char *title);
 void eduiItemSliderSetFmt(EdMenuItem *item, char *fmt);
@@ -360,19 +353,6 @@ void cbPtlCancelEmitVelMenu(EdMenu *menu);
 void cbPtlChangeEmitVel(EdMenu *menu, EdSliderItem *item);
 void cbPtlCancelGravMenu(EdMenu *menu);
 void cbPtlChangeGrav(EdMenu *menu, EdSliderItem *item);
-void EdFileSetMedia(int media);
-int EdFileOpen(char *filename, NUFILEMODE mode);
-int EdFileClose(void);
-void EdFileWrite(void *data, int size);
-void EdFileWriteFloat(float val);
-void EdFileWriteInt(int val);
-void EdFileWriteShort(short val);
-void EdFileWriteChar(char val);
-void EdFileRead(void *data, int size);
-float EdFileReadFloat(void);
-int EdFileReadInt(void);
-short EdFileReadShort(void);
-char EdFileReadChar(void);
 void edppStartPage(char page);
 void edppStopPage(char page);
 void edppClearPage(char page);
@@ -509,7 +489,7 @@ void edppPtlDestroy(int idx);
 void edppPtlShelve(int idx);
 void edppDestroyAllPages(void);
 void edppMultipleCopyClear(void);
-int edppProc(NUPAD *pad);
+int edppProc(float step, NUPAD *pad);
 void edppEnter(void);
 void edppApply(void);
 

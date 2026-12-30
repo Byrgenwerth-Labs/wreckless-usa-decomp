@@ -661,74 +661,13 @@ static inline void HazeWhite(void)
     *DRAW_PTR.u32++ = (adc); \
 }
 
-/* Displace the screen grid, then cover the four exposed edges. */
-static inline void HazeGrid(void)
+/* Emit the four packed colour components with zero alpha for polygon haze. */
+static inline void HazeClear(void)
 {
-    int x, y, left, right, top, bottom, i, j;
-    int dx[4], dy[4];
-
-    NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackBuff);
-    BeginHaze();
-    for (i = 0; i < HAZE_COLS; i++) {
-        for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4); j++) {
-            dx[0] = (int)(SIN16(Hazetab[j][i].x) * Hazeampx) - 8;
-            dy[0] = (int)(COS16(Hazetab[j][i].y) * Hazeampy) - 8;
-            dx[1] = (int)(SIN16(Hazetab[j][i + 1].x) * Hazeampx) - 8;
-            dy[1] = (int)(COS16(Hazetab[j][i + 1].y) * Hazeampy) - 8;
-            dx[2] = (int)(SIN16(Hazetab[j + 1][i].x) * Hazeampx) - 8;
-            dy[2] = (int)(COS16(Hazetab[j + 1][i].y) * Hazeampy) - 8;
-            dx[3] = (int)(SIN16(Hazetab[j + 1][i + 1].x) * Hazeampx) - 8;
-            dy[3] = (int)(COS16(Hazetab[j + 1][i + 1].y) * Hazeampy) - 8;
-            x = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
-            y = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
-            left = x + i * HAZE_CELL_WIDTH * SUBPIXEL;
-            right = x + (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL;
-            top = y + j * HAZE_CELL_HEIGHT * SUBPIXEL;
-            bottom = y + (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL;
-            HazeWhite();
-            HAZE_VERTEX(left + dx[0], top + dy[0], i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-            HAZE_VERTEX(right + dx[1], top + dy[1], (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
-            HAZE_VERTEX(left + dx[2], bottom + dy[2], i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
-            HAZE_VERTEX(right + dx[3], bottom + dy[3], (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
-        }
-    }
-    x = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
-    y = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
-    right = x + (SCREEN_WIDTH << 4);
-    HazeWhite();
-    HAZE_VERTEX(x, y, 0.0f, 0.0f, GS_ADC);
-    HAZE_VERTEX(x + 64, y, 3.5f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
-    HAZE_VERTEX(x, y + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-    HAZE_VERTEX(x + 64, y + (PS2_REZ_H << 4), 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
-    HazeWhite();
-    HAZE_VERTEX(right - 64, y, 636.0f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
-    HAZE_VERTEX(right, y, HAZE_U_MAX, 0.0f, GS_ADC);
-    HAZE_VERTEX(right - 64, y + (PS2_REZ_H << 4), 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
-    HAZE_VERTEX(right, y + (PS2_REZ_H << 4), 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
-    HazeWhite();
-    HAZE_VERTEX(x, y, 0.0f, 0.5f, GS_ADC);
-    HAZE_VERTEX(right, y, HAZE_U_MAX, 0.5f, GS_ADC);
-    HAZE_VERTEX(x, y + 48, 0.0f, 2.5f, 0);
-    HAZE_VERTEX(right, y + 48, HAZE_U_MAX, 2.5f, 0);
-    HazeWhite();
-    HAZE_VERTEX(x, y + ((PS2_REZ_H - 3) << 4), 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
-    HAZE_VERTEX(right, y + ((PS2_REZ_H - 3) << 4), HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
-    HAZE_VERTEX(x, y + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
-    HAZE_VERTEX(right, y + (PS2_REZ_H << 4), HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
-    GIF_END(DRAW_PTR);
-}
-
-/* Advance each phase by its independent speed. */
-static inline void StepHaze(void)
-{
-    int i, j;
-
-    for (i = 0; i < HAZE_PHASE_COLS; i++) {
-        for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4) + 1; j++) {
-            Hazetab[j][i].x += Hazetab[j][i].dx;
-            Hazetab[j][i].y += Hazetab[j][i].dy;
-        }
-    }
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = 128;
+    *DRAW_PTR.u32++ = 0;
 }
 
 /* Set the blend equation on the current 3D stream. */
@@ -742,20 +681,86 @@ static inline void LightAlpha(int alpha)
 /* Distort the back buffer when the haze colour has nonzero alpha. */
 void NuLightHaze(int depth, int paused)
 {
-    unsigned int colour = HazeColour;
+    int i, j;
+    int x0, x1, x2, x3, y0, y1, y2, y3;
+    int dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3;
+    int baseX, baseY, right;
+    HazePoint *p0, *p1;
     int upload;
+    unsigned int colour;
 
+    colour = HazeColour;
     if (!(colour >> 24))
         return;
     upload = txupload_on;
     txupload_on = 0;
     if (NuRndrBeginSceneEx(NuLgtHSurf[FX_HAZE], DEPTH_BUFFER, 0)) {
         START_EFFECTS();
-        HazeGrid();
+        NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackBuff);
+        BeginHaze();
+        for (i = 0; i < HAZE_COLS; i++) {
+            for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4); j++) {
+                p0 = &Hazetab[j][i];
+                p1 = &Hazetab[j][i + 1];
+                dx0 = (int)(SIN16(p0[0].x) * Hazeampx) - 8;
+                dx1 = (int)(SIN16(p1[0].x) * Hazeampx) - 8;
+                dx2 = (int)(SIN16(p0[HAZE_PHASE_COLS].x) * Hazeampx) - 8;
+                dx3 = (int)(SIN16(p1[HAZE_PHASE_COLS].x) * Hazeampx) - 8;
+                dy0 = (int)(COS16(p0[0].y) * Hazeampy) - 8;
+                dy1 = (int)(COS16(p1[0].y) * Hazeampy) - 8;
+                dy2 = (int)(COS16(p0[HAZE_PHASE_COLS].y) * Hazeampy) - 8;
+                dy3 = (int)(COS16(p1[HAZE_PHASE_COLS].y) * Hazeampy) - 8;
+                baseX = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
+                baseY = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
+                x0 = baseX + i * HAZE_CELL_WIDTH * SUBPIXEL + dx0;
+                x1 = baseX + (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + dx1;
+                x2 = baseX + i * HAZE_CELL_WIDTH * SUBPIXEL + dx2;
+                x3 = baseX + (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + dx3;
+                y0 = baseY + j * HAZE_CELL_HEIGHT * SUBPIXEL + dy0;
+                y1 = baseY + j * HAZE_CELL_HEIGHT * SUBPIXEL + dy1;
+                y2 = baseY + (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + dy2;
+                y3 = baseY + (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + dy3;
+                HazeWhite();
+                HAZE_VERTEX(x0, y0, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x1, y1, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x3, y3, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+            }
+        }
+        x0 = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
+        y0 = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
+        right = x0 + (SCREEN_WIDTH << 4);
+        HazeWhite();
+        HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
+        HAZE_VERTEX(x0 + 64, y0, 3.5f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
+        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0 + 64, y0 + (PS2_REZ_H << 4), 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HazeWhite();
+        HAZE_VERTEX(right - 64, y0, 636.0f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
+        HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
+        HAZE_VERTEX(right - 64, y0 + (PS2_REZ_H << 4), 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HazeWhite();
+        HAZE_VERTEX(x0, y0, 0.0f, 0.5f, GS_ADC);
+        HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.5f, GS_ADC);
+        HAZE_VERTEX(x0, y0 + 48, 0.0f, 2.5f, 0);
+        HAZE_VERTEX(right, y0 + 48, HAZE_U_MAX, 2.5f, 0);
+        HazeWhite();
+        HAZE_VERTEX(x0, y0 + ((PS2_REZ_H - 3) << 4), 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(right, y0 + ((PS2_REZ_H - 3) << 4), HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
+        GIF_END(DRAW_PTR);
         END_EFFECTS();
     }
-    if (!paused)
-        StepHaze();
+    if (!paused) {
+        for (i = 0; i < HAZE_PHASE_COLS; i++) {
+            for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4) + 1; j++) {
+                Hazetab[j][i].x += Hazetab[j][i].dx;
+                Hazetab[j][i].y += Hazetab[j][i].dy;
+            }
+        }
+    }
     if (NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
         START_EFFECTS();
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_HAZE_COPY]);
@@ -770,12 +775,14 @@ void NuLightHaze(int depth, int paused)
 /* Project queued haze quads into the distortion pass and composite the result. */
 void NuLightPolyHaze(int paused)
 {
-    NUVEC4 *v, *top, *base;
+    NUVEC4 *v;
     NUMTX *view;
     NUVIEWPORT *vp;
     float clipX, clipY, scale;
     int i, j, upload;
-    PolyHaze *poly;
+    int x0, x1, x2, x3, y0, y1, y2, y3;
+    int dx0, dx1, dx2, dx3, dy0, dy1, dy2, dy3;
+    int baseX, baseY, right;
 
     if (!NuLightHazePolyCnt)
         return;
@@ -784,7 +791,59 @@ void NuLightPolyHaze(int paused)
     txupload_on = 0;
     if (NuRndrBeginSceneEx(NuLgtHSurf[FX_POLY_HAZE], DEPTH_BUFFER, 0)) {
         START_EFFECTS();
-        HazeGrid();
+        NuRndrStreamAddMtl(rndrstream_3d, NuLgtBackBuff);
+        BeginHaze();
+        for (i = 0; i < HAZE_COLS; i++) {
+            for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4); j++) {
+                dx0 = (int)(SIN16(Hazetab[j][i].x) * Hazeampx) - 8;
+                dx1 = (int)(SIN16(Hazetab[j][i + 1].x) * Hazeampx) - 8;
+                dx2 = (int)(SIN16(Hazetab[j + 1][i].x) * Hazeampx) - 8;
+                dx3 = (int)(SIN16(Hazetab[j + 1][i + 1].x) * Hazeampx) - 8;
+                dy0 = (int)(COS16(Hazetab[j][i].y) * Hazeampy) - 8;
+                dy1 = (int)(COS16(Hazetab[j][i + 1].y) * Hazeampy) - 8;
+                dy2 = (int)(COS16(Hazetab[j + 1][i].y) * Hazeampy) - 8;
+                dy3 = (int)(COS16(Hazetab[j + 1][i + 1].y) * Hazeampy) - 8;
+                baseX = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
+                baseY = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
+                x0 = i * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx0;
+                x1 = (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx1;
+                x2 = i * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx2;
+                x3 = (i + 1) * HAZE_CELL_WIDTH * SUBPIXEL + baseX + dx3;
+                y0 = j * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy0;
+                y1 = j * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy1;
+                y2 = (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy2;
+                y3 = (j + 1) * HAZE_CELL_HEIGHT * SUBPIXEL + baseY + dy3;
+                HazeClear();
+                HAZE_VERTEX(x0, y0, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x1, y1, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)(j * HAZE_CELL_HEIGHT), GS_ADC);
+                HAZE_VERTEX(x2, y2, i * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+                HAZE_VERTEX(x3, y3, (i + 1) * (float)HAZE_CELL_WIDTH / FX_TEXTURE_WIDTH, (float)((j + 1) * HAZE_CELL_HEIGHT), 0);
+            }
+        }
+        x0 = (PS2_VCNTR_X - (nurndr_pixel_width >> 1)) << 4;
+        y0 = (PS2_VCNTR_Y - (nurndr_pixel_height >> 1)) << 4;
+        right = x0 + (SCREEN_WIDTH << 4);
+        HazeClear();
+        HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
+        HAZE_VERTEX(x0 + 64, y0, 3.5f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
+        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(x0 + 64, y0 + (PS2_REZ_H << 4), 3.5f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HazeClear();
+        HAZE_VERTEX(right - 64, y0, 636.0f / FX_TEXTURE_WIDTH, 0.0f, GS_ADC);
+        HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
+        HAZE_VERTEX(right - 64, y0 + (PS2_REZ_H << 4), 636.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), 639.0f / FX_TEXTURE_WIDTH, PS2_REZ_H - 0.5f, 0);
+        HazeClear();
+        HAZE_VERTEX(x0, y0, 0.0f, 0.0f, GS_ADC);
+        HAZE_VERTEX(right, y0, HAZE_U_MAX, 0.0f, GS_ADC);
+        HAZE_VERTEX(x0, y0 + 48, 0.0f, 2.5f, 0);
+        HAZE_VERTEX(right, y0 + 48, HAZE_U_MAX, 2.5f, 0);
+        HazeClear();
+        HAZE_VERTEX(x0, y0 + ((PS2_REZ_H - 3) << 4), 0.0f, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(right, y0 + ((PS2_REZ_H - 3) << 4), HAZE_U_MAX, (float)(PS2_REZ_H - 3), GS_ADC);
+        HAZE_VERTEX(x0, y0 + (PS2_REZ_H << 4), 0.0f, PS2_REZ_H - 0.5f, 0);
+        HAZE_VERTEX(right, y0 + (PS2_REZ_H << 4), HAZE_U_MAX, PS2_REZ_H - 0.5f, 0);
+        GIF_END(DRAW_PTR);
         txupload_on = 1;
         NuRndrStreamAddMtl(rndrstream_3d, NuLightHazePolymtl);
         txupload_on = 0;
@@ -798,54 +857,64 @@ void NuLightPolyHaze(int paused)
         /* The original doubles both ratios, then uses X for the width. */
         clipX *= 2.0f;
         clipY *= 2.0f;
-        top = &v[4];
-        base = &v[5];
         for (i = 0; i < NuLightHazePolyCnt; i++) {
-            poly = &NuLgtPolyHazeData[i];
-            top->x = poly->pos.x;
-            top->y = poly->pos.y + poly->height;
-            top->z = poly->pos.z;
-            top->w = 1.0f;
-            NuVec4MtxTransformVU0(top, top, view);
-            base->x = poly->pos.x;
-            base->y = poly->pos.y;
-            base->z = poly->pos.z;
-            base->w = 1.0f;
-            NuVec4MtxTransformVU0(base, base, view);
-            if (!(top->w > 0.2f && base->w > 0.2f))
-                continue;
-            NuVec4ScaleXYZVU0(top, top, 1.0f / top->w);
-            NuVec4ScaleXYZVU0(base, base, 1.0f / base->w);
-            scale = (float)vp->width / (top->w * clipX);
-            v[0].x = top->x - poly->width * scale;
-            v[1].x = top->x + poly->width * scale;
-            v[0].y = v[1].y = top->y;
-            v[0].z = v[1].z = top->z;
-            v[2].x = base->x - poly->width * scale;
-            v[3].x = base->x + poly->width * scale;
-            v[2].y = v[3].y = base->y;
-            v[2].z = v[3].z = base->z;
-            if (v[0].x > 0 && v[1].x < 65535 && v[0].y > 0 && v[2].y < 65535) {
-                *DRAW_PTR.u32++ = 0;
-                *DRAW_PTR.u32++ = 0;
-                *DRAW_PTR.u32++ = 0;
-                *DRAW_PTR.u32++ = 160;
-                for (j = 0; j < 4; j++) {
-                    *DRAW_PTR.f32++ = NuLightHazePolyus[j];
-                    *DRAW_PTR.f32++ = NuLightHazePolyvs[j];
-                    *DRAW_PTR.f32++ = 1.0f;
+            v[4].x = NuLgtPolyHazeData[i].pos.x;
+            v[4].y = NuLgtPolyHazeData[i].pos.y + NuLgtPolyHazeData[i].height;
+            v[4].z = NuLgtPolyHazeData[i].pos.z;
+            v[4].w = 1.0f;
+            NuVec4MtxTransformVU0(&v[4], &v[4], view);
+            v[5].x = NuLgtPolyHazeData[i].pos.x;
+            v[5].y = NuLgtPolyHazeData[i].pos.y;
+            v[5].z = NuLgtPolyHazeData[i].pos.z;
+            v[5].w = 1.0f;
+            NuVec4MtxTransformVU0(&v[5], &v[5], view);
+            if (v[4].w > 0.2f && v[5].w > 0.2f) {
+                NuVec4ScaleXYZVU0(&v[4], &v[4], 1.0f / v[4].w);
+                NuVec4ScaleXYZVU0(&v[5], &v[5], 1.0f / v[5].w);
+                scale = (float)vp->width / (v[4].w * clipX);
+                v[0].x = v[4].x - NuLgtPolyHazeData[i].width * scale;
+                v[0].y = v[4].y;
+                v[0].z = v[4].z;
+                v[1].x = v[4].x + NuLgtPolyHazeData[i].width * scale;
+                v[1].y = v[4].y;
+                v[1].z = v[4].z;
+                v[2].x = v[5].x - NuLgtPolyHazeData[i].width * scale;
+                v[2].y = v[5].y;
+                v[2].z = v[5].z;
+                v[3].x = v[5].x + NuLgtPolyHazeData[i].width * scale;
+                v[3].y = v[5].y;
+                v[3].z = v[5].z;
+                if (v[0].x > 0.0f && v[1].x < GS_COORD_MAX && v[0].y > 0.0f && v[2].y < GS_COORD_MAX) {
                     *DRAW_PTR.u32++ = 0;
-                    NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
-                    DRAW_PTR.ivec3++;
-                    *DRAW_PTR.u32++ = j < 2 ? GS_ADC : 0;
+                    *DRAW_PTR.u32++ = 0;
+                    *DRAW_PTR.u32++ = 0;
+                    *DRAW_PTR.u32++ = 160;
+                    for (j = 0; j < 4; j++) {
+                        *DRAW_PTR.f32++ = NuLightHazePolyus[j];
+                        *DRAW_PTR.f32++ = NuLightHazePolyvs[j];
+                        *DRAW_PTR.f32++ = 1.0f;
+                        *DRAW_PTR.u32++ = 0;
+                        NuVecConvertToIntVU0(DRAW_PTR.ivec3, &v[j]);
+                        DRAW_PTR.ivec3++;
+                        if (j < 2)
+                            *DRAW_PTR.u32++ = GS_ADC;
+                        else
+                            *DRAW_PTR.u32++ = 0;
+                    }
                 }
             }
         }
         GIF_END(DRAW_PTR);
         END_EFFECTS();
     }
-    if (!paused)
-        StepHaze();
+    if (!paused) {
+        for (i = 0; i < HAZE_PHASE_COLS; i++) {
+            for (j = 0; j < (NuPower2(PS2_REZ_H) >> 4) + 1; j++) {
+                Hazetab[j][i].x += Hazetab[j][i].dx;
+                Hazetab[j][i].y += Hazetab[j][i].dy;
+            }
+        }
+    }
     if (NuRndrBeginSceneEx(BACK_BUFFER, DEPTH_BUFFER, 0)) {
         START_EFFECTS();
         NuRndrStreamAddMtl(rndrstream_3d, NuLgtSurf[FX_HAZE_COPY]);

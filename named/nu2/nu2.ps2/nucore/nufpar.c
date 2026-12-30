@@ -1,38 +1,33 @@
 #include "nu2.h"
 
-int old_line_pos;
-nufpcomfn *fnInterpreterError;
+static int old_line_pos;
+nufpcomfn *fnInterpreterError = NULL;
 
-/* Inlined helper matching NuGetChar (defined later in this file). */
+/* Refill the parser buffer as needed and consume one character, returning zero at EOF. */
 static inline char nufpar_get_char(NUFPAR *fp)
 {
-    int start;
-    int len;
+    char c;
+    int end = fp->buffend;
+    int start = end >= 0 ? end : 0;
     int bytes;
 
-    start = 0;
-    if (fp->buffend >= 0) {
-        start = fp->buffend;
-    }
-    if (fp->cpos > fp->buffend) {
-        if (fp->buffend + 1 >= fp->size) {
+    if (fp->cpos > end) {
+        if (end + 1 >= fp->size) {
             return 0;
         }
-        len = fp->size - start;
-        if (len > 4096) {
-            len = 4096;
-        }
-        bytes = NuFileRead(fp->fh, fp->fbuff, len);
+        bytes = NuFileRead(fp->fh, fp->fbuff, MIN(fp->size - start, 4096));
         fp->buffstart = fp->buffend + 1;
         fp->buffend += bytes;
         if (bytes == 0) {
             return 0;
         }
     }
-    return fp->fbuff[fp->cpos++ - fp->buffstart];
+    c = fp->fbuff[fp->cpos - fp->buffstart];
+    fp->cpos++;
+    return c;
 }
 
-/* Reads the next non-empty, non-comment line into fp->lbuff and returns its length. */
+/* Skip empty lines and lines beginning with a semicolon. A CR consumes the following byte. */
 int NuFParGetLine(NUFPAR *fp)
 {
     int len;
@@ -42,39 +37,36 @@ int NuFParGetLine(NUFPAR *fp)
     len = 0;
     fp->line_pos = 0;
     fp->line_num++;
-    while (1) {
+    for (;;) {
         c = nufpar_get_char(fp);
         switch (c) {
-        case '\0':
-            fp->lbuff[len] = '\0';
-            return len;
         case '\r':
             nufpar_get_char(fp);
             /* fall through */
         case '\n':
-            if (len != 0) {
-                fp->lbuff[len] = '\0';
-                return len;
+            if (len == 0) {
+                fp->line_num++;
+                break;
             }
-            fp->line_num++;
-            break;
+            /* fall through */
+        case '\0':
+            fp->lbuff[len] = '\0';
+            return len;
         case ';':
             if (len == 0) {
                 eol = 0;
-                while (!eol) {
+                do {
                     c = nufpar_get_char(fp);
                     switch (c) {
-                    case '\0':
-                        eol = 1;
-                        break;
                     case '\r':
                         nufpar_get_char(fp);
                         /* fall through */
+                    case '\0':
                     case '\n':
                         eol = 1;
                         break;
                     }
-                }
+                } while (!eol);
                 len = 0;
                 fp->line_pos = 0;
                 fp->line_num++;
@@ -89,11 +81,7 @@ int NuFParGetLine(NUFPAR *fp)
     }
 }
 
-/*
- * NuFParGetWord precedes NuFParGetInt and NuFParGetFloat so EE GCC 2.9 (-O3)
- * inlines it into both and defers the out-of-line copy to the end of the file,
- * matching the binary's address order.
- */
+/* Define NuFParGetWord before the numeric readers that inline it. */
 
 /* Extracts the next whitespace/comma-delimited (or quoted) word from fp->lbuff into fp->wbuff and returns its length. */
 int NuFParGetWord(NUFPAR *fp)
@@ -134,12 +122,6 @@ int NuFParGetWord(NUFPAR *fp)
     return len;
 }
 
-/* Restores fp->line_pos to the position recorded before the last NuFParGetWord call. */
-void NuFParUnGetWord(NUFPAR *fp)
-{
-    fp->line_pos = old_line_pos;
-}
-
 /* Reads the next word from the current line and parses it as an integer, or returns 0 if empty. */
 int NuFParGetInt(NUFPAR *fp)
 {
@@ -160,11 +142,64 @@ float NuFParGetFloat(NUFPAR *fp)
     return 0.0f;
 }
 
-/* Pops the top command jump table from the parser command stack if non-empty. */
-void NuFParPopCom(NUFPAR *fp)
+/* Dispatches fp->wbuff against the active command jump table, calling fnInterpreterError if unmatched. */
+int NuFParInterpretWord(NUFPAR *fp)
 {
+    int i;
+
+    if (fp->wbuff[0] == '\0') {
+        return 0;
+    }
+    if (fp->wbuff[0] == ';') {
+        return 0;
+    }
     if (fp->compos >= 0) {
-        fp->compos--;
+        for (i = 0; fp->comstack[fp->compos][i].fname != NULL; i++) {
+            if (strcasecmp(fp->comstack[fp->compos][i].fname, fp->wbuff) == 0) {
+                fp->comstack[fp->compos][i].func(fp);
+                return 1;
+            }
+        }
+    }
+    if (fnInterpreterError != NULL) {
+        fnInterpreterError(fp);
+    }
+    return 0;
+}
+
+/* Frees a file parser instance. */
+void NuFParClose(NUFPAR *fp)
+{
+    NuMemFreeFn(fp, "..\\nu2.ps2\\nucore\\nufpar.c", 327);
+}
+
+/* Frees a file parser instance and closes its underlying file handle. */
+void NuFParDestroy(NUFPAR *fp)
+{
+    NUFILE fh;
+
+    fh = fp->fh;
+    NuFParClose(fp);
+    NuFileClose(fh);
+}
+
+/* Saves the current parser line and buffer positions into pos. */
+void NuFParGetPos(NUFPAR *fp, NUFPARPOS *pos)
+{
+    pos->line_num = fp->line_num;
+    pos->line_pos = fp->line_pos;
+    pos->cpos = fp->cpos;
+    pos->buffstart = fp->buffstart;
+    pos->buffend = fp->buffend;
+}
+
+/* Restores parser character and line positions from pos, invalidating the buffered range if outside it. */
+void NuFParSetPos(NUFPAR *fp, NUFPARPOS *pos)
+{
+    fp->cpos = pos->cpos;
+    fp->line_pos = pos->line_pos;
+    if (fp->cpos < fp->buffstart || fp->cpos > fp->buffend) {
+        fp->buffend = fp->cpos - 1;
     }
 }
 
@@ -179,67 +214,18 @@ int NuFParPushCom(NUFPAR *fp, NUFPCOMJMP *com)
     return fp->compos;
 }
 
-/* Dispatches fp->wbuff against the active command jump table (guess: strcmp vs strcasecmp at 0x264880), calling fnInterpreterError if unmatched. */
-int NuFParInterpretWord(NUFPAR *fp)
+/* Pops the top command jump table from the parser command stack if non-empty. */
+void NuFParPopCom(NUFPAR *fp)
 {
-    int i;
-
-    if (fp->wbuff[0] == '\0') {
-        return 0;
-    }
-    if (fp->wbuff[0] == ';') {
-        return 0;
-    }
     if (fp->compos >= 0) {
-        for (i = 0; fp->comstack[fp->compos][i].fname != NULL; i++) {
-            if (strcmp(fp->comstack[fp->compos][i].fname, fp->wbuff) == 0) {
-                fp->comstack[fp->compos][i].func(fp);
-                return 1;
-            }
-        }
-    }
-    if (fnInterpreterError != NULL) {
-        fnInterpreterError(fp);
-    }
-    return 0;
-}
-
-/* Restores parser character and line positions from pos, invalidating the buffered range if outside it. */
-void NuFParSetPos(NUFPAR *fp, NUFPARPOS *pos)
-{
-    fp->cpos = pos->cpos;
-    fp->line_pos = pos->line_pos;
-    if (fp->cpos < fp->buffstart || fp->cpos > fp->buffend) {
-        fp->buffend = fp->cpos - 1;
+        fp->compos--;
     }
 }
 
-/* Saves the current parser line and buffer positions into pos. */
-void NuFParGetPos(NUFPAR *fp, NUFPARPOS *pos)
+/* Restores fp->line_pos to the position recorded before the last NuFParGetWord call. */
+void NuFParUnGetWord(NUFPAR *fp)
 {
-    pos->line_num = fp->line_num;
-    pos->line_pos = fp->line_pos;
-    pos->cpos = fp->cpos;
-    pos->buffstart = fp->buffstart;
-    pos->buffend = fp->buffend;
-}
-
-void NuFParClose(NUFPAR *fp);
-
-/* Frees a file parser instance and closes its underlying file handle. */
-void NuFParDestroy(NUFPAR *fp)
-{
-    NUFILE fh;
-
-    fh = fp->fh;
-    NuFParClose(fp);
-    NuFileClose(fh);
-}
-
-/* Frees a file parser instance. */
-void NuFParClose(NUFPAR *fp)
-{
-    NuMemFreeFn(fp, "..\\nu2.ps2\\nucore\\nufpar.c", 327);
+    fp->line_pos = old_line_pos;
 }
 
 /* Allocates and initialises a file parser for an already-open file handle. */

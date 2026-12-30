@@ -11,22 +11,23 @@
 #define DMAC_GIF 2
 #define SCE_GS_PSMCT32 0
 
-/* EE DMAC and IPU hardware registers (from Sony eeregs.h). */
-#define D_CTRL ((u_int *)0x1000e000)
-#define D_STAT ((u_int *)0x1000e010)
-#define D_ENABLER ((u_int *)0x1000f520)
-#define D_ENABLEW ((u_int *)0x1000f590)
-#define D3_CHCR ((u_int *)0x1000b000)
-#define D3_MADR ((u_int *)0x1000b010)
-#define D3_QWC ((u_int *)0x1000b020)
-#define D4_CHCR ((u_int *)0x1000b400)
-#define D4_MADR ((u_int *)0x1000b410)
-#define D4_QWC ((u_int *)0x1000b420)
-#define D4_TADR ((u_int *)0x1000b430)
-#define IPU_CMD ((u_int *)0x10002000)
-#define IPU_CTRL ((u_int *)0x10002010)
-#define IPU_BP ((u_int *)0x10002020)
-#define GS_CSR ((u_long *)0x12001000)
+/* Memory-mapped EE registers (eeregs.h). Each read samples the hardware,
+ * and writes to command and enable registers must reach the device. */
+#define D_CTRL ((volatile u_int *)0x1000e000)
+#define D_STAT ((volatile u_int *)0x1000e010)
+#define D_ENABLER ((volatile u_int *)0x1000f520)
+#define D_ENABLEW ((volatile u_int *)0x1000f590)
+#define D3_CHCR ((volatile u_int *)0x1000b000)
+#define D3_MADR ((volatile u_int *)0x1000b010)
+#define D3_QWC ((volatile u_int *)0x1000b020)
+#define D4_CHCR ((volatile u_int *)0x1000b400)
+#define D4_MADR ((volatile u_int *)0x1000b410)
+#define D4_QWC ((volatile u_int *)0x1000b420)
+#define D4_TADR ((volatile u_int *)0x1000b430)
+#define IPU_CMD ((volatile u_int *)0x10002000)
+#define IPU_CTRL ((volatile u_int *)0x10002010)
+#define IPU_BP ((volatile u_int *)0x10002020)
+#define GS_CSR ((volatile u_long *)0x12001000)
 
 /* Inline assembly (original is assembly): Sony eekernel.h ExitHandler waits for writes and re-enables interrupts. */
 #define ExitHandler() __asm__("sync.l; ei") /* assembly: original interrupt exit */
@@ -290,8 +291,10 @@ typedef struct {
 typedef struct {
     VoData *data;
     VoTag *tag;
-    int write;
-    int count;
+    /* The decoder advances write and count together with interrupts masked.
+     * VBlank reads both, and the end-of-image interrupt decrements count. */
+    volatile int write;
+    volatile int count;
     int size;
 } VoBuf;
 
@@ -348,7 +351,7 @@ int sceSifDmaStat(u_int id);
 int sceGsSetDefDrawEnv(sceGsDrawEnv1 *draw, short psm, short w, short h, short ztest, short zpsm);
 void sceGsPutDrawEnv(sceGifTag *giftag);
 void sceGsSwapDBuff(sceGsDBuff *db, int id);
-int sceGsSetHalfOffset(sceGsDrawEnv1 *draw, short refx, short refy, short half);
+void sceGsSetHalfOffset(sceGsDrawEnv1 *draw, short refx, short refy, short half);
 sceDmaChan *sceDmaGetChan(int id);
 void sceDmaSend(sceDmaChan *d, void *tag);
 void sceGifPkInit(sceGifPacket *pPacket, u_long128 *pBase);

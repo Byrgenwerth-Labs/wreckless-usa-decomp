@@ -395,7 +395,7 @@ void NuRndrClear(int flags, int colour, float depth);
 void NuRndrGradClear(int flags, unsigned int top, unsigned int bottom, float depth);
 void NuRndrSetAmbientLight(NUVEC *colour);
 int NuRndrSetDirectionalLights(NUVEC *dir0, NUCOLOUR3 *colour0, NUVEC *dir1, NUCOLOUR3 *colour1, NUVEC *dir2, NUCOLOUR3 *colour2);
-void NuRndrLine3d(NUVTX_TC1 *vertices, NUMTL *mtl, NUMTX *m);
+int NuRndrLine3d(NUVTX_TC1 *vertices, NUMTL *mtl, NUMTX *m);
 void NuRndrTriStrip2di(int *points, float *uvs, int count, int colour, NUMTL *mtl);
 int NuRndrTriStrip3dClip(NUVTX_TC1 *vertices, int count, int flags, NUMTL *mtl);
 void NuRndrRect2di(int x, int y, int w, int h, int colour, NUMTL *mtl);
@@ -437,7 +437,7 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *a, int count
 void Debris(int paused);
 void DebrisDraw(int a, int b);
 void ParticleReset(void);
-int edppLoadPage(char *name, char list, int scene);
+int edppLoadPage(char *name, char list, NUGSCENE *scene);
 void edppDestroyAllParticles(void);
 void saveloadInit(char *product, char *icon, char *title, int a);
 int saveloadCheckCardPresent(void);

@@ -99,7 +99,7 @@ void NuWaterRndrStreamCallback(NUMTL *mtl, RNDRSTREAM *stream, int pass)
                 water_table[nwater_tables++].data = data;
             }
         } else {
-            createWaterTable(mtl, stream, WATER_STEP, theta);
+            data = createWaterTable(mtl, stream, WATER_STEP, theta);
         }
         break;
     }

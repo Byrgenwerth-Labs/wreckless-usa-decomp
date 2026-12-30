@@ -12,8 +12,8 @@ typedef void EdUIItemCbFn();
 typedef void EdUITextPickCbFn(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
 /* Our name for the per-item pad-input pre-callback at offset 0x34. */
 typedef int EdUIItemKeyCbFn(EdUIMenu *menu, EdUIItem *item, unsigned int paddata, unsigned int paddata_db);
-typedef int EdUIItemProcFn(EdUIMenu *menu, EdUIItem *item, NUPAD *pad, float dt);
-typedef int EdUIItemRenderFn();
+typedef int EdUIItemProcFn(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+typedef int EdUIItemRenderFn(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
 typedef void EdUIItemDestroyFn(EdUIMenu *menu, EdUIItem *item);
 
 typedef struct edui_colours_s {
@@ -26,7 +26,7 @@ struct edui_menu_s {
     EdUIItem *tail;
     EdUIItem *cur;          /* Our name: currently selected item. */
     EdUIItem *sel;          /* First visible item on screen. */
-    EdUIItem *pad10;        /* Last visible item rendered on screen. */
+    EdUIItem *last_visible;
     int x;
     int y;
     int w;
@@ -38,36 +38,17 @@ struct edui_menu_s {
     EdUIMenu *parent;
 };
 
-typedef struct edui_item_hdr_s {
-    EdUIItem *succ;
-    EdUIItem *prev;
-    unsigned int type;
-    void *data;
-    unsigned char flags : 1;
-    unsigned char disabled : 1;
-    unsigned char pad_bits : 6;
-    signed char align : 8;
-    int pad14;
-    int x;
-    int y;
-    char *text;
-    EdUIColours colours;
-    EdUIItemKeyCbFn *keycb; /* Our name. */
-    EdUIItemProcFn *process;
-    EdUIItemRenderFn *render;
-    EdUIItemDestroyFn *destroy;
-} EdUIItemHdr;
-
 struct edui_item_s {
-    EdUIItem *succ;
-    EdUIItem *prev;
+    /* The list links can point to any of the extended item types (guess). */
+    void *succ;
+    void *prev;
     unsigned int type;
-    void *data;
+    unsigned int data;
     unsigned char flags : 1;
     unsigned char disabled : 1;
     unsigned char pad_bits : 6;
     signed char align : 8;
-    int pad14;
+    int group;              /* Items with the same nonzero group share a selection. */
     int x;
     int y;
     char *text;
@@ -76,14 +57,11 @@ struct edui_item_s {
     EdUIItemProcFn *process;
     EdUIItemRenderFn *render;
     EdUIItemDestroyFn *destroy;
-    float minval;
-    float maxval;
-    float val;
 };
 
 /* Our name for the text-picker item extension (0x154 bytes). */
 typedef struct edui_textpick_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     char buf[256];
     int cur_x;
     int cur_y;
@@ -94,7 +72,7 @@ typedef struct edui_textpick_s {
 
 /* Our name for the selectable item extension (0x48 bytes). */
 typedef struct edui_sel_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     EdUIItemCbFn *cb;
 } EdUISel;
 
@@ -125,7 +103,7 @@ typedef struct edui_gradentry_s {
 
 /* Our name for the gradient-picker item extension (0x68 bytes). */
 typedef struct edui_gradpick_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     EdUIGradStage *stages;
     EdUIGradStage *cur;
     EdUITextPickCbFn *cb;
@@ -139,7 +117,7 @@ typedef struct edui_gradpick_s {
 
 /* Our name for the colour/grey-picker item extension (0x68 bytes). */
 typedef struct edui_colourpick_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     float cur_x;
     float cur_y;
     float h;
@@ -153,7 +131,7 @@ typedef struct edui_colourpick_s {
 
 /* Our name for the texture-picker item extension (0x64 bytes). */
 typedef struct edui_texturepick_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     float u[2];
     float v[2];
     EdUIItemCbFn *cb;
@@ -164,7 +142,7 @@ typedef struct edui_texturepick_s {
 
 /* Our name for the slider item extension (0x64 bytes). */
 typedef struct edui_slider_s {
-    EdUIItemHdr hdr;
+    EdUIItem hdr;
     EdUIItemCbFn *cb;
     float pos;
     float val;
@@ -195,20 +173,20 @@ EdUIItem *eduiMenuAddItem(EdUIMenu *menu, EdUIItem *item);
 void eduiMenuHighlight(EdUIMenu *menu, EdUIItem *item);
 void eduiMenuFitWidth(EdUIMenu *menu, int margin);
 void eduiMenuRender(EdUIMenu *menu);
-int eduiMenuProcess(EdUIMenu *menu, NUPAD *pad, float dt);
+int eduiMenuProcess(EdUIMenu *menu, float dt, NUPAD *pad);
 int eduiItemRender(EdUIItem *item, int x, int y, int w, int sel);
 void eduiCreateMessageMenu(EdUIMenu *menu, char *msg, int type);
 void eduicbCancelMessageMenu(EdUIMenu *menu);
 
 void eduiDrawDisabled(EdUIItem *item, int x, int y, int w, int h);
-int eduicbRenderSel(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbRenderCheck(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
+int eduicbRenderSel(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbRenderSelWithClipColour(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbRenderCheck(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
 EdUIItem *eduiItemTextPickCreate(void *data, EdUIColours *colours, EdUITextPickCbFn *cb, char *text);
 void tpentOnEnter(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
 void eduiAddTextPickEnt(EdUIMenu *menu, EdUIItem *item);
-int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderTextPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
+int eduicbProcessTextPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderTextPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
 void cbgpcfgAdd(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
 void cbgpcfgDel(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
 void cbgpcfgCopy(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
@@ -223,27 +201,27 @@ EdUIGradStage *eduiGradStageAddRGB(EdUIGradPick *gp, float pos, float r, float g
 void eduiGradStageDelete(EdUIGradPick *gp, EdUIGradStage *stage);
 int eduiGradPickRead(EdUIGradPick *gp, EdUIGradEntry *entries, int max);
 void eduicbItemGradPickDestroy(EdUIMenu *menu, EdUIItem *item);
-int eduicbProcessGradPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderGradPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbProcessColourPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderColourPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbProcessGreyPick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderGreyPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbProcessTexturePick(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderTexturePick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
+int eduicbProcessGradPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderGradPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbProcessColourPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderColourPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbProcessGreyPick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderGreyPick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbProcessTexturePick(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderTexturePick(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
 void eduiItemSliderSetFmt(EdUIItem *item, char *fmt);
 void eduicbItemSliderDestroy(EdUIMenu *menu, EdUIItem *item);
-int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbRenderSliderInt(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbRenderNumber(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, NUPAD *pad);
-int eduicbRenderColourSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w);
-int eduicbProcessSel(EdUIMenu *menu, EdUIItem *item, NUPAD *pad, float dt);
+int eduicbProcessSlider(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbRenderSliderInt(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbRenderNumber(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbProcessColourSlider(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
+int eduicbRenderColourSlider(EdUIMenu *menu, EdUIItem *item, int x, int y, int w, int selected);
+int eduicbProcessSel(EdUIMenu *menu, EdUIItem *item, float dt, NUPAD *pad);
 void eduicbItemDestroy(EdUIMenu *menu, EdUIItem *item);
 int eduiItemSetText(EdUIItem *item, char *text);
 
-EdUIItem *eduiItemSelCreate(void *data, EdUIColours *colours, int flags, int param, EdUIItemCbFn *cb, char *text);
+EdUIItem *eduiItemSelCreate(unsigned int data, EdUIColours *colours, int flags, int param, EdUIItemCbFn *cb, char *text);
 EdUIItem *eduiItemSelWithClipColourCreate(void *data, EdUIColours *colours, int flags, int param, EdUIItemCbFn *cb, char *text);
 EdUIItem *eduiItemCheckCreate(void *data, EdUIColours *colours, int state, int param, EdUIItemCbFn *cb, char *text);
 EdUIItem *eduiItemGradPickCreate(void *data, EdUIColours *colours, EdUITextPickCbFn *cb, char *text);
@@ -330,7 +308,7 @@ void cbmcfgCancel(EdUIMenu *menu);
 void cbmcfgCameraSpeed(EdUIMenu *menu, EdUIItem *item);
 void cbSetAutoSpeed(EdUIMenu *menu, EdUIItem *item);
 void edmainCreateMainMenu(void);
-int edmainMainMenuProc(NUPAD *pad, float dt);
+void edmainMainMenuProc(float dt, NUPAD *pad);
 void edmainMainMenuRender(void);
 void edmainSetReturn(int ret);
 int edmainRegister(EDREG *reg);
@@ -340,7 +318,7 @@ void edmainInit(NUFNT *font, char *levelfile);
 void edmainClose(void);
 void edmainRegisterLocVec(NUVEC *loc);
 NUVEC *edmainQueryLocVec(void);
-void cbMMRegSel(EdUIMenu *menu, EdUIItem *item);
+void cbMMRegSel(EdUIMenu *menu, EdUIItem *item, unsigned int buttons);
 void cbMMCancel(EdUIMenu *menu);
 void cbMMReturnToApp(EdUIMenu *menu, EdUIItem *item);
 

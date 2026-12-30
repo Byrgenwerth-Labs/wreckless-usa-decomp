@@ -96,7 +96,7 @@ int PageConv4to32(int width, int height, unsigned char *src, unsigned char *dst)
     };
     unsigned char in[BLOCK_BYTES], out[BLOCK_BYTES];
     int *blockX, *blockY;
-    int x, y, index, block, nx, ny, row;
+    int x, y, index, block, nx, ny, inRow, outRow;
     int inPitch = 64, outPitch = 256;
     unsigned char *from, *to;
 
@@ -110,24 +110,24 @@ int PageConv4to32(int width, int height, unsigned char *src, unsigned char *dst)
             blockY[block] = y;
         }
     }
-    nx = width / 32;
     ny = height / 16;
+    nx = width / 32;
     memset(in, 0, sizeof(in));
     memset(out, 0, sizeof(out));
     for (y = 0; y < ny; y++) {
         for (x = 0; x < nx; x++) {
             block = block_table4[y * nx + x];
-            from = src + y * inPitch * 16 + x * 16;
+            from = src + y * (inPitch * 16) + x * 16;
             to = in;
-            for (row = 0; row < 16; row++) {
+            for (inRow = 0; inRow < 16; inRow++) {
                 memcpy(to, from, 16);
                 to += 16;
                 from += inPitch;
             }
             BlockConv4to32(in, out);
-            to = dst + blockY[block] * outPitch * 8 + blockX[block] * 32;
+            to = dst + blockY[block] * (outPitch * 8) + blockX[block] * 32;
             from = out;
-            for (row = 0; row < 8; row++) {
+            for (outRow = 0; outRow < 8; outRow++) {
                 memcpy(to, from, 32);
                 from += 32;
                 to += outPitch;
@@ -139,7 +139,7 @@ int PageConv4to32(int width, int height, unsigned char *src, unsigned char *dst)
     return 0;
 }
 
-/* Convert a 8-bit page, mapping its blocks to their 32-bit coordinates. */
+/* Convert an 8-bit page, mapping its blocks to their 32-bit coordinates. */
 int PageConv8to32(int width, int height, unsigned char *src, unsigned char *dst)
 {
     static int block_table8[] = {
@@ -152,7 +152,7 @@ int PageConv8to32(int width, int height, unsigned char *src, unsigned char *dst)
     };
     unsigned char in[BLOCK_BYTES], out[BLOCK_BYTES];
     int *blockX, *blockY;
-    int x, y, index, block, nx, ny, row;
+    int x, y, index, block, nx, ny, inRow, outRow;
     int inPitch = 128, outPitch = 256;
     unsigned char *from, *to;
 
@@ -166,24 +166,24 @@ int PageConv8to32(int width, int height, unsigned char *src, unsigned char *dst)
             blockY[block] = y;
         }
     }
-    nx = width / 16;
     ny = height / 16;
+    nx = width / 16;
     memset(in, 0, sizeof(in));
     memset(out, 0, sizeof(out));
     for (y = 0; y < ny; y++) {
         for (x = 0; x < nx; x++) {
             block = block_table8[y * nx + x];
-            from = src + y * inPitch * 16 + x * 16;
+            from = src + y * (inPitch * 16) + x * 16;
             to = in;
-            for (row = 0; row < 16; row++) {
+            for (inRow = 0; inRow < 16; inRow++) {
                 memcpy(to, from, 16);
                 to += 16;
                 from += inPitch;
             }
             convertBlock8(in, out);
-            to = dst + blockY[block] * outPitch * 8 + blockX[block] * 32;
+            to = dst + blockY[block] * (outPitch * 8) + blockX[block] * 32;
             from = out;
-            for (row = 0; row < 8; row++) {
+            for (outRow = 0; outRow < 8; outRow++) {
                 memcpy(to, from, 32);
                 from += 32;
                 to += outPitch;
@@ -201,7 +201,7 @@ int Conv4to32(int width, int height, unsigned char *src, unsigned char *dst)
     unsigned char in[PAGE_BYTES], out[PAGE_BYTES];
     unsigned char *from, *to;
     int x, y, nx, ny, i, row;
-    int inWidth, inHeight, outWidth, outHeight, inRows, outRows;
+    int inWidth, inHeight, outWidth, outHeight;
 
     for (i = 0; i < GS_SIZE_COUNT; i++)
         if (width == (GS_MAX_SIZE >> i))
@@ -216,14 +216,14 @@ int Conv4to32(int width, int height, unsigned char *src, unsigned char *dst)
     if (i == GS_SIZE_COUNT)
         return -1;
 
-    nx = (width - 1) / PAGE_WIDTH + 1;
     ny = (height - 1) / PAGE_HEIGHT4 + 1;
+    nx = (width - 1) / PAGE_WIDTH + 1;
     if (nx == 1) {
-        inWidth = width / 2;
         outHeight = width / 4;
+        inWidth = width / 2;
     } else {
-        inWidth = 64;
         outHeight = 32;
+        inWidth = 64;
     }
     if (ny == 1) {
         inHeight = height;
@@ -232,11 +232,9 @@ int Conv4to32(int width, int height, unsigned char *src, unsigned char *dst)
         inHeight = PAGE_HEIGHT4;
         outWidth = 256;
     }
-    inRows = nx * PAGE_HEIGHT4;
-    outRows = nx * 32;
     for (y = 0; y < ny; y++) {
         for (x = 0; x < nx; x++) {
-            from = src + inWidth * y * inRows + inWidth * x;
+            from = src + inWidth * y * (nx * PAGE_HEIGHT4) + inWidth * x;
             to = in;
             for (row = 0; row < inHeight; row++) {
                 memcpy(to, from, inWidth);
@@ -244,7 +242,7 @@ int Conv4to32(int width, int height, unsigned char *src, unsigned char *dst)
                 from += inWidth * nx;
             }
             PageConv4to32(PAGE_WIDTH, PAGE_HEIGHT4, in, out);
-            to = dst + outWidth * y * outRows + outWidth * x;
+            to = dst + outWidth * y * (nx * 32) + outWidth * x;
             from = out;
             for (row = 0; row < outHeight; row++) {
                 memcpy(to, from, outWidth);
@@ -262,7 +260,7 @@ int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
     unsigned char in[PAGE_BYTES], out[PAGE_BYTES];
     unsigned char *from, *to;
     int x, y, nx, ny, i, row;
-    int inWidth, inHeight, outWidth, outHeight, inRows, outRows;
+    int inWidth, inHeight, outWidth, outHeight;
 
     for (i = 0; i < GS_SIZE_COUNT; i++)
         if (width == (GS_MAX_SIZE >> i))
@@ -277,11 +275,11 @@ int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
     memset(in, 0, sizeof(in));
     memset(out, 0, sizeof(out));
 
-    nx = (width - 1) / PAGE_WIDTH + 1;
     ny = (height - 1) / PAGE_HEIGHT8 + 1;
+    nx = (width - 1) / PAGE_WIDTH + 1;
     if (nx == 1) {
         inWidth = width;
-        outWidth = width * 2;
+        outWidth = inWidth * 2;
     } else {
         inWidth = 128;
         outWidth = 256;
@@ -293,11 +291,9 @@ int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
         inHeight = PAGE_HEIGHT8;
         outHeight = 32;
     }
-    inRows = nx * PAGE_HEIGHT8;
-    outRows = nx * outHeight;
     for (y = 0; y < ny; y++) {
         for (x = 0; x < nx; x++) {
-            from = src + inWidth * y * inRows + inWidth * x;
+            from = src + inWidth * y * (nx * PAGE_HEIGHT8) + inWidth * x;
             to = in;
             for (row = 0; row < inHeight; row++) {
                 memcpy(to, from, inWidth);
@@ -305,7 +301,7 @@ int Conv8to32(int width, int height, unsigned char *src, unsigned char *dst)
                 from += inWidth * nx;
             }
             PageConv8to32(PAGE_WIDTH, PAGE_HEIGHT8, in, out);
-            to = dst + outWidth * y * outRows + outWidth * x;
+            to = dst + outWidth * y * (nx * outHeight) + outWidth * x;
             from = out;
             for (row = 0; row < outHeight; row++) {
                 memcpy(to, from, outWidth);

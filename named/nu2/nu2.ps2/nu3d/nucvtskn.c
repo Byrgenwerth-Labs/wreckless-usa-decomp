@@ -4,7 +4,6 @@
 #define SKIN_HEAD_MARK 7
 #define SKIN_REF_MARK 8
 #define SKIN_BODY_MARK 6
-#define SKIN_STRIDE (pktvtxcolour ? 5 : 4)
 
 static int allocid = 0;
 static int prevvidlimit = 100, callcnt = 0;
@@ -38,18 +37,25 @@ void InitSkinning(int size)
 /* Link the first unmatched edge common to two triangles, in either direction. */
 static int ShareEdge(NuSkinPrim *prims, int first, int second)
 {
-    static int ei[3][2] = {{0,1}, {1,2}, {2,0}};
+    static int ei[3][2] = {{0, 1}, {1, 2}, {2, 0}};
     int i, j;
     NuSkinPrim *a = &prims[first], *b = &prims[second];
     for (i = 0; i < 3; i++) {
         if (a->edge[i] == -1) {
             for (j = 0; j < 3; j++) {
-                if (b->edge[j] == -1 &&
-                    ((a->vid[ei[i][0]] == b->vid[ei[j][0]] && a->vid[ei[i][1]] == b->vid[ei[j][1]]) ||
-                     (a->vid[ei[i][0]] == b->vid[ei[j][1]] && a->vid[ei[i][1]] == b->vid[ei[j][0]]))) {
-                    a->edge[i] = second;
-                    b->edge[j] = first;
-                    return 1;
+                if (b->edge[j] == -1) {
+                    if (a->vid[ei[i][0]] == b->vid[ei[j][0]] &&
+                        a->vid[ei[i][1]] == b->vid[ei[j][1]]) {
+                        a->edge[i] = second;
+                        b->edge[j] = first;
+                        return 1;
+                    }
+                    if (a->vid[ei[i][0]] == b->vid[ei[j][1]] &&
+                        a->vid[ei[i][1]] == b->vid[ei[j][0]]) {
+                        a->edge[i] = second;
+                        b->edge[j] = first;
+                        return 1;
+                    }
                 }
             }
         }
@@ -136,8 +142,12 @@ static inline int previousVertex(int vid)
 static inline void *finishPoints(void *end)
 {
     if (pktcnt) {
-        int address = *pktupaddr * SKIN_STRIDE + 3;
-        *pktupaddr = VIF_UNPACK_V4_32(pktvtxcolour ? pktcnt * 3 : pktcnt * 2, VIF_TOP | address);
+        int base = *pktupaddr;
+        int offset = pktvtxcolour ? base * 5 : base * 4;
+        int address = (offset + 3) | VIF_TOP;
+        *pktupaddr = pktvtxcolour
+            ? (address | ((pktcnt * 3) << 16) | VIF_V4_32)
+            : (address | ((pktcnt * 2) << 16) | VIF_V4_32);
     } else {
         end = pktupaddr;
     }
@@ -150,26 +160,28 @@ static void *AddPointDataToPacket(void *dst, NuSkinPrim *prims, int triangle, in
 {
     float weights[SKIN_MATRICES];
     int matrices[SKIN_MATRICES];
-    int i, j, count = 0, id, colour, previous;
-    float first, second;
+    int i, j, count = 0, id, colour, draw;
+    float first, second, temp;
     NuSkinWeight tagged;
-    NuSkinPrim *prim = &prims[triangle];
-    NUVTX_TC1 *v;
-    VARIPTR p, header;
+    VARIPTR p;
+    void *start;
     p.voidptr = dst;
+    start = p.voidptr;
     if ((unsigned int)point >= 3)
         NuErrorProlog(SOURCE, 337)("point idx out of range");
     ptcache[2] = ptcache[1];
     ptcache[1] = ptcache[0];
-    ptcache[0] = prim->vid[point];
-    skip = skip != 0;
+    ptcache[0] = prims[triangle].vid[point];
+    draw = skip != 0;
     for (i = 0; i < SKIN_MATRICES; i++) {
-        if (prim->mtx[i] != -1 && prim->weights[point][i] != 0.0f) {
-            tagged.weight = prim->weights[point][i];
-            tagged.bytes[0] &= ~WEIGHT_INDEX_MASK;
-            tagged.bytes[0] |= i;
-            weights[count] = tagged.weight;
-            matrices[count++] = prim->mtx[i];
+        if (prims[triangle].mtx[i] != -1) {
+            tagged.weight = prims[triangle].weights[point][i];
+            if (tagged.weight != 0.0f) {
+                tagged.bytes[0] &= ~WEIGHT_INDEX_MASK;
+                tagged.bytes[0] |= i;
+                weights[count] = tagged.weight;
+                matrices[count++] = prims[triangle].mtx[i];
+            }
         }
     }
     for (i = 0; i < count; i++) {
@@ -178,54 +190,58 @@ static void *AddPointDataToPacket(void *dst, NuSkinPrim *prims, int triangle, in
             first = NuFabs(weights[j]);
             second = NuFabs(weights[j]);
             if (first > second || (first == second && matrices[j] > matrices[i])) {
-                float temp = weights[i];
-                id = matrices[i];
-                weights[i] = weights[j];
-                matrices[i] = matrices[j];
-                weights[j] = temp;
-                matrices[j] = id;
+                temp = weights[j];
+                id = matrices[j];
+                matrices[j] = matrices[i];
+                weights[j] = weights[i];
+                weights[i] = temp;
+                matrices[i] = id;
             }
         }
     }
 
-    v = &prim->vtx[point];
-    pktvid[pkttot] = prim->vid[point];
+    pktvid[pkttot] = prims[triangle].vid[point];
     pktvrtix[pkttot] = point;
-    pktprim[pkttot] = prim;
-    *p.f32++ = v->pnt.x;
-    *p.f32++ = v->pnt.y;
-    *p.f32++ = v->pnt.z;
-    header = p;
-    *p.f32++ = v->nrm.x;
-    *p.f32++ = v->tc[0];
-    *p.f32++ = v->tc[1];
-    *p.f32++ = v->nrm.y;
-    *p.f32++ = v->nrm.z;
-    previous = previousVertex(prim->vid[point]) + 1;
-    header.u8[0] = previous;
-    if (header.u8[0])
+    pktprim[pkttot] = &prims[triangle];
+    *p.f32++ = prims[triangle].vtx[point].pnt.x;
+    *p.f32++ = prims[triangle].vtx[point].pnt.y;
+    *p.f32++ = prims[triangle].vtx[point].pnt.z;
+    p.f32[0] = prims[triangle].vtx[point].nrm.x;
+    p.f32[1] = prims[triangle].vtx[point].tc[0];
+    p.f32[2] = prims[triangle].vtx[point].tc[1];
+    p.f32[3] = prims[triangle].vtx[point].nrm.y;
+    p.f32[4] = prims[triangle].vtx[point].nrm.z;
+    p.u8[0] = previousVertex(prims[triangle].vid[point]) + 1;
+    if (p.u8[0])
         count = 0;
     else
-        packet_unique[pkttot] = prim->vid[point];
-    header.u8[4] = 0;
-    header.u8[8] = MIN(count, 4);
-    header.u8[12] = MAX(count - 4, 0);
-    header.u8[16] = skip;
+        packet_unique[pkttot] = prims[triangle].vid[point];
+    p.u8[12] = MAX(count - 4, 0);
+    p.u8[8] = MIN(count, 4);
+    p.u8[4] = 0;
+    p.u8[16] = draw;
+    p.f32 += 5;
     if (pktvtxcolour) {
-        colour = v->diffuse;
+        colour = prims[triangle].vtx[point].diffuse;
         *p.f32++ = (colour & 255) >> pktcolourshift;
         *p.f32++ = ((colour >> 8) & 255) >> pktcolourshift;
         *p.f32++ = ((colour >> 16) & 255) >> pktcolourshift;
-        *p.f32++ = (unsigned int)colour >> 24;
+        *p.f32++ = (colour >> 24) & 255;
     }
-    for (i = 0; i < count; i++)
-        pktweights[pkttot][i] = weights[i];
+    pktweights[pkttot][0] = weights[0];
+    pktweights[pkttot][1] = weights[1];
+    pktweights[pkttot][2] = weights[2];
+    pktweights[pkttot][3] = weights[3];
+    pktweights[pkttot][4] = weights[4];
+    pktweights[pkttot][5] = weights[5];
+    pktweights[pkttot][6] = weights[6];
+    pktweights[pkttot][7] = weights[7];
     pktwcnts[pkttot] = count;
     if (!count) {
-        p.voidptr = finishPoints(dst);
-        *p.u32++ = VIF_UNPACK(VIF_S_16, 2, VIF_TOP | (pkttot * SKIN_STRIDE + 3));
-        *p.u16++ = previousVertex(prim->vid[point]) + 1;
-        *p.u16++ = skip;
+        p.voidptr = finishPoints(start);
+        *p.u32++ = ((pktvtxcolour ? pkttot * 5 : pkttot * 4) + 3) | (VIF_S_16 | (2 << 16) | VIF_TOP);
+        *p.u16++ = previousVertex(prims[triangle].vid[point]) + 1;
+        *p.u16++ = draw;
         pktupaddr = p.u32;
         *p.u32++ = ++pkttot;
         pktcnt = 0;
@@ -242,7 +258,7 @@ static void *GenModData(void *dst, NUGEOM *geom, int *resume, int stride)
     VARIPTR p, start;
     unsigned int *unpack;
     NUVEC *offset;
-    int i, j, vid, count, any = 0, address;
+    int any = 0, i, j, vid, count;
     p.voidptr = dst;
     if (geom->blendgeom && geom->vtxptr) {
         *p.u32++ = VIF_CYCLE(1, 1);
@@ -258,14 +274,13 @@ static void *GenModData(void *dst, NUGEOM *geom, int *resume, int stride)
             count = 0;
             offset = geom->blendgeom->blend_offsets[i];
             if (offset) {
-                address = 3;
-                for (j = 0; j < SKIN_POINTS; j++, address += stride) {
+                for (j = 0; j < SKIN_POINTS; j++) {
                     vid = packet_unique[j];
                     if (vid >= 0 && (offset[vid].x || offset[vid].y || offset[vid].z)) {
                         *p.f32++ = offset[vid].x;
                         *p.f32++ = offset[vid].y;
                         *p.f32++ = offset[vid].z;
-                        *p.u32++ = address;
+                        *p.u32++ = j * stride + 3;
                         count++;
                         NuDebugMsgProlog(SOURCE, 605)("offset (%d) %f %f %f", vid,
                             offset[vid].x, offset[vid].y, offset[vid].z);
@@ -274,10 +289,10 @@ static void *GenModData(void *dst, NUGEOM *geom, int *resume, int stride)
             }
             any |= count;
             if (count) {
-                *unpack = VIF_UNPACK_V4_32(count, SKIN_BLEND_BASE + 1);
+                *unpack = (count << 16) | (VIF_V4_32 | (SKIN_BLEND_BASE + 1));
                 NuDebugMsgProlog(SOURCE, 615)("VTX Blending - ix: %d cnt:%d", i, count);
-                start.u8[4] = i;
                 start.u8[5] = count + SKIN_BLEND_BASE + 2;
+                start.u8[4] = i;
                 *p.u32++ = VIF_MSCAL(SKIN_BLEND);
                 *p.u32++ = VIF_MSCNT;
             } else {
@@ -298,18 +313,23 @@ static void *EndSkinPacket(void *dst, NUGEOM *geom, int resume)
     p.voidptr = dst;
     if (pkttot) {
         p.voidptr = finishPoints(p.voidptr);
-        *pkthdr = pkttot * SKIN_STRIDE;
+        *pkthdr = pktvtxcolour ? pkttot * 5 : pkttot * 4;
         *pktgt = pkttot | 0x8000;
         *p.u32++ = VIF_CYCLE(1, 1);
         address = pktvtxcolour ? 6 : 5;
         for (i = 0; i < pkttot; i++) {
             p.voidptr = WriteWeights(p, address, pktwcnts[i], pktweights[i]);
-            if (pktwcnts[i] > maxweightspervtx)
-                maxweightspervtx = pktwcnts[i];
-            address += SKIN_STRIDE;
+            maxweightspervtx = MAX(maxweightspervtx, pktwcnts[i]);
+            if (pktvtxcolour)
+                address += 5;
+            else
+                address += 4;
         }
-        p.voidptr = GenModData(p.voidptr, geom, &resume, SKIN_STRIDE);
-        *p.u32++ = resume ? VIF_MSCNT : VIF_MSCAL(SKIN_DRAW);
+        p.voidptr = GenModData(p.voidptr, geom, &resume, pktvtxcolour ? 5 : 4);
+        if (resume)
+            *p.u32++ = VIF_MSCNT;
+        else
+            *p.u32++ = VIF_MSCAL(SKIN_DRAW);
         totaldupes += pktdupes;
         totalpts += pkttot;
     }
@@ -329,10 +349,25 @@ static inline int openEdges(int tri, int base, int *used)
     return count;
 }
 
+/* Return the triangle if it contains both cached strip vertices, or -1. */
+static inline int matchCachedEdge(int tri)
+{
+    int i, j;
+    for (i = 0; i < 3; i++) {
+        if (stripprimdefs[tri].vid[i] == ptcache[0]) {
+            for (j = 0; j < 3; j++) {
+                if (stripprimdefs[tri].vid[j] == ptcache[1])
+                    return tri;
+            }
+        }
+    }
+    return -1;
+}
+
 /* Pick a well-connected second triangle, then follow the two cached vertices. */
 static int FindStripNext(int tri, int base, int count, int length, int *used)
 {
-    int i, j, k, next, edges, best = -1, most = 0;
+    int i, next, edges, best = -1, most = 0;
     if (length == 1) {
         for (i = 0; i < 3; i++) {
             next = stripprimdefs[tri].edge[i];
@@ -346,19 +381,15 @@ static int FindStripNext(int tri, int base, int count, int length, int *used)
         }
         return best;
     }
+    next = -1;
     for (i = 0; i < count; i++) {
         if (i != tri - base && used[i] <= 0) {
-            for (j = 0; j < 3; j++) {
-                if (stripprimdefs[base+i].vid[j] == ptcache[0]) {
-                    for (k = 0; k < 3; k++) {
-                        if (stripprimdefs[base+i].vid[k] == ptcache[1])
-                            return base+i;
-                    }
-                }
-            }
+            next = matchCachedEdge(i + base);
+            if (next != -1)
+                break;
         }
     }
-    return -1;
+    return next;
 }
 
 /* Find the corner of the first triangle outside the common edge. */
@@ -421,38 +452,67 @@ static void *GenStrips(NuSkinPrim *prims, void *dst, int base, int count, int *u
         fewest = 0x7fffffff;
         for (i = 0; i < count; i++) {
             if (!used[i]) {
-                edges = openEdges(base + i, base, used);
+                edges = openEdges(i + base, base, used);
                 if (edges && edges < fewest) {
+                    best = i + base;
                     fewest = edges;
-                    best = base + i;
                 }
             }
         }
         if (best < 0)
-            break;
+            return stripptr;
         tri = best;
         length = 1;
-        used[tri-base] = length;
+        used[tri - base] = length;
         while ((next = FindStripNext(tri, base, count, length, used)) != -1) {
-            AddStripTri(next, tri, length);
+            AddStripTri(next, tri, length++);
             tri = next;
-            used[tri-base] = ++length;
+            used[next - base] = length;
         }
-        used[best-base] = length;
+        used[best - base] = length;
         stritot += length;
     }
-    return stripptr;
+}
+
+/* Begin a skin VU packet with its GIF tag, header and initial unpack placeholder. */
+static inline void *StartSkinPacket(void *dst, int colour, int shift)
+{
+    sceGifTag tag;
+    VARIPTR p, gt;
+    p.voidptr = dst;
+    gt.giftag = &tag;
+    gt.u64[0] = 0x3002400000008003UL;
+    gt.u64[1] = 0x512;
+    pktvtxcolour = colour;
+    pktcolourshift = shift;
+    pkttot = 0;
+    pktdupes = 0;
+    prevvidcnt = 0;
+    *p.u32++ = VIF_UNPACK_V4_32(1, VIF_TOP | SKIN_GIF_BASE);
+    pktgt = p.u16;
+    *p.giftag++ = tag;
+    *p.u32++ = VIF_UNPACK(VIF_V4_16, 1, VIF_TOP + 2);
+    pkthdr = p.u16;
+    *p.u16++ = 0;
+    *p.u16++ = 1;
+    *p.u16++ = 0;
+    *p.u16++ = 0;
+    *p.u32++ = pktvtxcolour ? VIF_CYCLE(3, 5) : VIF_CYCLE(2, 4);
+    memset(packet_unique, -1, sizeof(packet_unique));
+    pktupaddr = p.u32;
+    *p.u32++ = pkttot;
+    pktcnt = 0;
+    return p.voidptr;
 }
 
 /* Lay out matrix references and calls before the groups of skin packets. */
 static void *NuPs2CreateSkinDma(unsigned char **buffer, NUGEOM *geom, NuSkinPrim *prims, int count)
 {
     int used[SKIN_TRIS];
-    NuGif tag;
     VARIPTR head, data;
-    unsigned char *start = *buffer;
-    int group = -1, groups = 0, matrices = 0;
-    int base, left, points, i, j, edges, singles, resume = 0;
+    unsigned char *start;
+    int group = -1, matrices = 0, groups = 0;
+    int base, left, points, i, j, edges, singles, resume;
     int colour = geom->mtl->attrib.colour, shift = geom->mtl->tid != 0;
 
     for (i = 0; i < count; i++) {
@@ -462,19 +522,29 @@ static void *NuPs2CreateSkinDma(unsigned char **buffer, NUGEOM *geom, NuSkinPrim
             matrices += prims[i].nummtx;
         }
     }
+    start = *buffer;
     head.u8 = start;
-    data.dmatag = head.dmatag + 1 + groups * 2 + matrices;
+    data.dmatag = head.dmatag + groups + matrices + groups + 1;
     base = 0;
+    resume = 0;
     while (base < count) {
         group = prims[base].group;
         head.voidptr = vpDmaTag_CntEx(head.voidptr, VIF_CYCLE(1, 8), 0);
         head.dmatag[-1].mark = SKIN_HEAD_MARK;
         for (i = 0; i < prims[base].nummtx; i++) {
-            head.voidptr = vpDmaTag_RefEx(head.voidptr,
-                (void *)(prims[base].mtx[i] * sizeof(NUMTX)), i == 0 ? VIF_FLUSHE : 0,
-                VIF_UNPACK_V4_32(4, SKIN_MATRIX_BASE + i));
-            head.dmatag[-1].qwc = 4;
-            head.dmatag[-1].mark = SKIN_REF_MARK;
+            if (i == 0) {
+                head.voidptr = vpDmaTag_RefEx(head.voidptr,
+                    (void *)(prims[base].mtx[0] * sizeof(NUMTX)), VIF_FLUSHE,
+                    VIF_UNPACK_V4_32(4, SKIN_MATRIX_BASE));
+                head.dmatag[-1].qwc = 4;
+                head.dmatag[-1].mark = SKIN_REF_MARK;
+            } else {
+                head.voidptr = vpDmaTag_RefEx(head.voidptr,
+                    (void *)(prims[base].mtx[i] * sizeof(NUMTX)), 0,
+                    VIF_UNPACK_V4_32(4, SKIN_MATRIX_BASE + i));
+                head.dmatag[-1].qwc = 4;
+                head.dmatag[-1].mark = SKIN_REF_MARK;
+            }
         }
         head.voidptr = vpDmaTag_Call(head.voidptr, (void *)(data.u8 - start));
         left = 0;
@@ -493,27 +563,9 @@ static void *NuPs2CreateSkinDma(unsigned char **buffer, NUGEOM *geom, NuSkinPrim
             edges = 0;
             memset(used, 0, sizeof(used));
             for (i = 0; i < points; i += 3)
-                for (j = base+i/3+1; j < base+points/3; j++)
-                    edges += ShareEdge(prims, base+i/3, j);
-            tag.halves[0] = 0x3002400000008003UL;
-            tag.halves[1] = 0x512;
-            pktvtxcolour = colour;
-            pktcolourshift = shift;
-            pkttot = pktdupes = prevvidcnt = 0;
-            *data.u32++ = VIF_UNPACK_V4_32(1, VIF_TOP | SKIN_GIF_BASE);
-            pktgt = data.u16;
-            NU_WRITE_TAG(data, tag);
-            *data.u32++ = VIF_UNPACK(VIF_V4_16, 1, VIF_TOP + 2);
-            pkthdr = data.u16;
-            *data.u16++ = 0;
-            *data.u16++ = 1;
-            *data.u16++ = 0;
-            *data.u16++ = 0;
-            *data.u32++ = pktvtxcolour ? VIF_CYCLE(3, 5) : VIF_CYCLE(2, 4);
-            memset(packet_unique, -1, sizeof(packet_unique));
-            pktupaddr = data.u32;
-            *data.u32++ = pkttot;
-            pktcnt = 0;
+                for (j = i/3 + 1 + base; j < base + points/3; j++)
+                    edges += ShareEdge(prims, base + i/3, j);
+            data.voidptr = StartSkinPacket(data.voidptr, colour, shift);
             if (edges)
                 data.voidptr = GenStrips(prims, data.voidptr, base, points/3, used, colour, shift);
             singles = 0;
@@ -546,7 +598,7 @@ static int SortPrimdefs(NuSkinPrim *prims, int count)
 {
     char present[256];
     NuSkinPrim temp;
-    int i, j, k, m, next = 0, group, diff, total;
+    int i, j, k, m, next, group, diff, total;
     for (i = 0; i < count; i++) {
         for (j = i+1; j < count; j++) {
             if (prims[i].nummtx < prims[j].nummtx) {
@@ -556,21 +608,20 @@ static int SortPrimdefs(NuSkinPrim *prims, int count)
             }
         }
     }
-    for (i = 0; i < count; i++) {
+    for (i = 0, next = 0; i < count; i++) {
         if (prims[i].used)
             continue;
         group = next;
         prims[i].group = group;
         primdefs_sorted[next++] = prims[i];
         memset(present, 0, sizeof(present));
-        for (k = 0; k < prims[i].nummtx; k++)
-            present[prims[i].mtx[k]] = 1;
+        for (j = 0; j < prims[i].nummtx; j++)
+            present[prims[i].mtx[j]] = 1;
         for (j = i+1; j < count; j++) {
             if (prims[j].used || prims[j].nummtx > prims[i].nummtx)
                 continue;
-            diff = 0;
-            for (k = 0; k < prims[j].nummtx; k++)
-                diff += ABS(present[prims[j].mtx[k]] - 1);
+            for (k = 0, diff = 0; k < prims[j].nummtx; k++)
+                diff += abs(present[prims[j].mtx[k]] - 1);
             if (diff)
                 continue;
             prims[j].group = group;
@@ -585,10 +636,10 @@ static int SortPrimdefs(NuSkinPrim *prims, int count)
             for (k = 0; k < prims[i].nummtx; k++) {
                 for (m = 0; m < prims[j].nummtx; m++) {
                     if (prims[i].mtx[k] == prims[j].mtx[m]) {
-                        primdefs_sorted[next].mtx[k] = prims[i].mtx[k];
                         primdefs_sorted[next].weights[0][k] = prims[j].weights[0][m];
                         primdefs_sorted[next].weights[1][k] = prims[j].weights[1][m];
                         primdefs_sorted[next].weights[2][k] = prims[j].weights[2][m];
+                        primdefs_sorted[next].mtx[k] = prims[i].mtx[k];
                     }
                 }
             }
@@ -596,8 +647,7 @@ static int SortPrimdefs(NuSkinPrim *prims, int count)
         }
     }
     group = -1;
-    total = 0;
-    for (i = 0; i < next; i++) {
+    for (i = 0, total = 0; i < next; i++) {
         if (primdefs_sorted[i].group != group) {
             group = primdefs_sorted[i].group;
             total += primdefs_sorted[i].nummtx;
@@ -677,6 +727,21 @@ static inline void fixCalls(sceDmaTag *tag, int delta)
     }
 }
 
+/* Unpack the three explicit joint influences of an indexed vertex for normal skinning. */
+static inline void setJointDataNorm(NuSkinPrim *prim, int point, NUVTX_TC1 *vertices, int id, NUGEOM *geom)
+{
+    NUVTXSKININFO *skininfo;
+    int i, index;
+    prim->vtx[point] = vertices[id];
+    prim->vid[point] = id;
+    prim->edge[point] = -1;
+    skininfo = geom->vtxskininfo;
+    for (i = 0; i != 3 && skininfo[id].wts[i] != 0.0f; i++) {
+        index = addMatrix(prim, skininfo[id].joint_ixs[i]);
+        prim->weights[point][index] = skininfo[id].wts[i];
+    }
+}
+
 /* Build skin packets for indexed triangles. */
 void NuPs2CreateSkinNorm(NUGOBJ *obj)
 {
@@ -702,9 +767,9 @@ void NuPs2CreateSkinNorm(NUGOBJ *obj)
             memset(prim, 0, sizeof(*prim));
             memset(prim->mtx, -1, sizeof(prim->mtx));
             if (geom->vtxskininfo) {
-                setJointData(prim, 0, vertices, list->vid[i], geom);
-                setJointData(prim, 1, vertices, list->vid[i+1], geom);
-                setJointData(prim, 2, vertices, list->vid[i+2], geom);
+                setJointDataNorm(prim, 0, vertices, list->vid[i], geom);
+                setJointDataNorm(prim, 1, vertices, list->vid[i+1], geom);
+                setJointDataNorm(prim, 2, vertices, list->vid[i+2], geom);
             } else {
                 SetVtxSkinData(prim, 0, vertices, list->vid[i], geom);
                 SetVtxSkinData(prim, 1, vertices, list->vid[i+1], geom);
@@ -723,6 +788,9 @@ void NuPs2CreateSkinNorm(NUGOBJ *obj)
         }
         total += count;
         matrices += SortPrimdefs(primdefs, count);
+        /* Original per-bucket stats loop with its body disabled (guess). */
+        for (i = 0; i < SKIN_MATRICES; i++) {
+        }
         geom->skindma = NuPs2CreateSkinDma(&skinbuffer_free, geom, primdefs_sorted, count);
         geom->dma_len = skinbuffer_free - (unsigned char *)geom->skindma;
         fixCalls(geom->skindma, (int)geom->skindma);
@@ -741,16 +809,21 @@ void NuPs2CreateSkinNorm(NUGOBJ *obj)
 /* Build skin packets for the corner-only Bezier path. */
 void NuPs2CreateSkinSmoothOld(NUGOBJ *obj)
 {
-    unsigned char *start = skinbuffer_free;
     NUGEOM *geom;
     NuSkinPrim *prim;
     NUPRIM *list;
     NUVTX_TC1 *vertices;
     int i, count, total, matrices, peak, common;
+    unsigned char *start = skinbuffer_free;
+    unsigned char *dma;
 
     memset(stats, 0, sizeof(stats));
-    matrices = total = 0;
-    totaldupes = totalpts = tritot = stritot = 0;
+    matrices = 0;
+    total = 0;
+    totaldupes = 0;
+    totalpts = 0;
+    tritot = 0;
+    stritot = 0;
     for (geom = obj->geom; geom; geom = geom->next) {
         if (!geom->skin && !geom->vtxskininfo)
             continue;
@@ -758,13 +831,13 @@ void NuPs2CreateSkinSmoothOld(NUGOBJ *obj)
         list = geom->prim;
         vertices = geom->vtxptr;
         count = 0;
-        for (i = 0; i < list->cnt; i += 6) {
+        for (i = 0; i < list->cnt; i += 6, count++) {
             memset(prim, 0, sizeof(*prim));
             memset(prim->mtx, -1, sizeof(prim->mtx));
             if (geom->vtxskininfo) {
-                setJointData(prim, 0, vertices, list->vid[i], geom);
-                setJointData(prim, 1, vertices, list->vid[i+3], geom);
-                setJointData(prim, 2, vertices, list->vid[i+5], geom);
+                setJointDataNorm(prim, 0, vertices, list->vid[i], geom);
+                setJointDataNorm(prim, 1, vertices, list->vid[i+3], geom);
+                setJointDataNorm(prim, 2, vertices, list->vid[i+5], geom);
             } else {
                 SetVtxSkinData(prim, 0, vertices, list->vid[i], geom);
                 SetVtxSkinData(prim, 1, vertices, list->vid[i+3], geom);
@@ -772,7 +845,6 @@ void NuPs2CreateSkinSmoothOld(NUGOBJ *obj)
             }
             stats[prim->nummtx]++;
             prim++;
-            count++;
         }
         total += count;
         matrices += SortPrimdefs(primdefs, count);
@@ -784,9 +856,10 @@ void NuPs2CreateSkinSmoothOld(NUGOBJ *obj)
                 common = i;
         }
         NuDebugMsgProlog(SOURCE, 1601)("Peak mtx-poly %d most common mtx-poly %d", peak, common);
-        geom->skindma = NuPs2CreateSkinDma(&skinbuffer_free, geom, primdefs_sorted, count);
-        geom->dma_len = skinbuffer_free - (unsigned char *)geom->skindma;
-        fixCalls(geom->skindma, (int)geom->skindma);
+        dma = NuPs2CreateSkinDma(&skinbuffer_free, geom, primdefs_sorted, count);
+        geom->skindma = dma;
+        geom->dma_len = skinbuffer_free - dma;
+        fixCalls((sceDmaTag *)dma, (int)dma);
     }
     if (matrices) {
         NuDebugMsgProlog(SOURCE, 1612)("*Smooth Old*********************************************");
@@ -810,8 +883,12 @@ void NuPs2CreateSkinSmooth(NUGOBJ *obj)
     unsigned char *start = skinbuffer_free;
 
     memset(stats, 0, sizeof(stats));
-    total = matrices = 0;
-    totaldupes = totalpts = tritot = stritot = 0;
+    matrices = 0;
+    total = 0;
+    totaldupes = 0;
+    totalpts = 0;
+    tritot = 0;
+    stritot = 0;
     for (geom = obj->geom; geom; geom = geom->next) {
         if (!geom->skin && !geom->vtxskininfo)
             continue;
@@ -819,7 +896,7 @@ void NuPs2CreateSkinSmooth(NUGOBJ *obj)
         list = geom->prim;
         vertices = geom->vtxptr;
         count = 0;
-        for (i = 0; i < list->cnt; i += 6) {
+        for (i = 0; i < list->cnt; i += 6, count++) {
             memset(prim, 0, sizeof(*prim));
             memset(prim->mtx, -1, sizeof(prim->mtx));
             SetVtxSkinData(prim, 0, vertices, list->vid[i], geom);
@@ -830,10 +907,8 @@ void NuPs2CreateSkinSmooth(NUGOBJ *obj)
             SetVtxSkinData(prim, 5, vertices, list->vid[i+4], geom);
             stats[prim->nummtx]++;
             prim++;
-            count++;
         }
         matrices += SortPrimdefs(primdefs, count);
-        total += count;
         peak = common = 0;
         for (i = 0; i < SKIN_MATRICES; i++) {
             if (stats[i] && i > peak)
@@ -845,6 +920,7 @@ void NuPs2CreateSkinSmooth(NUGOBJ *obj)
         geom->skindma = NuPs2CreateSkinDma(&skinbuffer_free, geom, primdefs_sorted, count);
         geom->dma_len = skinbuffer_free - (unsigned char *)geom->skindma;
         fixCalls(geom->skindma, (int)geom->skindma);
+        total += count;
     }
     if (matrices) {
         NuDebugMsgProlog(SOURCE, 1695)("*Smooth*************************************************");

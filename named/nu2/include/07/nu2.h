@@ -32,11 +32,9 @@ int vsprintf(char *dst, const char *format, va_list args);
 #define va_start(ap, last) ((ap) = (long *)__builtin_next_arg(last) - \
     (__builtin_args_info(1) < NU_ARG_REGS ? NU_ARG_REGS - __builtin_args_info(1) : 0))
 #define va_end(ap) ((void)0)
-/* Our name for one 64-bit EE variadic argument slot. */
-typedef union {
-    long l;
-    int i;
-} NuVarArgSlot;
+/* Integer and pointer arguments occupy 64-bit slots on the EE. */
+#define va_arg(ap, type) ((ap) = (char *)(ap) + sizeof(long), \
+                          *(type *)((char *)(ap) - sizeof(long)))
 int printf(const char *format, ...);
 int sprintf(char *buf, const char *format, ...);
 void *memcpy(void *dst, const void *src, size_t n);

@@ -1,7 +1,7 @@
 #include "ps2ctl.h"
 
 PadRecType *PadRecInfo = NULL;
-int PadDemoEnd_BUTTONS = PAD_ALL_BUTTONS;
+static int PadDemoEnd_BUTTONS = PAD_ALL_BUTTONS;
 int PadDemoEnd = 0;
 
 /* Close the port and release the pad and its DMA buffer. */
@@ -70,11 +70,23 @@ static inline void ReadButtons(NUPAD *pad)
 {
     u_int changed;
 
-    pad->paddata = ((pad->buttons_hi << 8) | pad->buttons_lo) ^ PAD_ALL_BUTTONS;
+    pad->paddata = (pad->buttons_lo | (pad->buttons_hi << 8)) ^ PAD_ALL_BUTTONS;
     changed = pad->paddata ^ pad->oldpaddata;
-    pad->paddata_dbr = changed & pad->oldpaddata;
-    pad->paddata_db = changed & pad->paddata;
+    pad->paddata_db = pad->paddata & changed;
+    pad->paddata_dbr = pad->oldpaddata & changed;
     pad->oldpaddata = pad->paddata;
+}
+
+/* Clamp the positive half of a stick axis at the dead zone. */
+static inline float Positive(float value)
+{
+    return value < 0.0f ? 0.0f : value;
+}
+
+/* Clamp the negative half of a stick axis at the dead zone. */
+static inline float Negative(float value)
+{
+    return value > 0.0f ? 0.0f : value;
 }
 
 /* Scale the stick axes and remove the neutral region on each side of zero. */
@@ -94,47 +106,31 @@ static inline void ReadSticks(NUPAD *pad)
     pad->l_nx = pad->ldx * (pad->l_rx + pad->l_dx) / PAD_CENTRE;
     pad->l_ny = pad->ldy * (pad->l_ry + pad->l_dy) / PAD_CENTRE;
     if (pad->l_nx > 0.0f) {
-        pad->l_nx -= pad->l_dx;
-        if (pad->l_nx < 0.0f)
-            pad->l_nx = 0.0f;
+        pad->l_nx = Positive(pad->l_nx - pad->l_dx);
     }
     if (pad->l_nx < 0.0f) {
-        pad->l_nx += pad->l_dx;
-        if (pad->l_nx > 0.0f)
-            pad->l_nx = 0.0f;
+        pad->l_nx = Negative(pad->l_nx + pad->l_dx);
     }
     if (pad->l_ny > 0.0f) {
-        pad->l_ny -= pad->l_dy;
-        if (pad->l_ny < 0.0f)
-            pad->l_ny = 0.0f;
+        pad->l_ny = Positive(pad->l_ny - pad->l_dy);
     }
     if (pad->l_ny < 0.0f) {
-        pad->l_ny += pad->l_dy;
-        if (pad->l_ny > 0.0f)
-            pad->l_ny = 0.0f;
+        pad->l_ny = Negative(pad->l_ny + pad->l_dy);
     }
 
     pad->r_nx = pad->rdx * (pad->r_rx + pad->r_dx) / PAD_CENTRE;
     pad->r_ny = pad->rdy * (pad->r_ry + pad->r_dy) / PAD_CENTRE;
     if (pad->r_nx > 0.0f) {
-        pad->r_nx -= pad->r_dx;
-        if (pad->r_nx < 0.0f)
-            pad->r_nx = 0.0f;
+        pad->r_nx = Positive(pad->r_nx - pad->r_dx);
     }
     if (pad->r_nx < 0.0f) {
-        pad->r_nx += pad->r_dx;
-        if (pad->r_nx > 0.0f)
-            pad->r_nx = 0.0f;
+        pad->r_nx = Negative(pad->r_nx + pad->r_dx);
     }
     if (pad->r_ny > 0.0f) {
-        pad->r_ny -= pad->r_dy;
-        if (pad->r_ny < 0.0f)
-            pad->r_ny = 0.0f;
+        pad->r_ny = Positive(pad->r_ny - pad->r_dy);
     }
     if (pad->r_ny < 0.0f) {
-        pad->r_ny += pad->r_dy;
-        if (pad->r_ny > 0.0f)
-            pad->r_ny = 0.0f;
+        pad->r_ny = Negative(pad->r_ny + pad->r_dy);
     }
 }
 
@@ -227,12 +223,12 @@ int NuPs2ReadPad(NUPAD *pad)
                 if (pad->analogue_sticks)
                     ReadSticks(pad);
                 else {
-                    pad->l_alg_y = pad->r_alg_x = pad->r_alg_y = pad->l_alg_x = PAD_CENTRE;
+                    pad->l_alg_x = pad->l_alg_y = pad->r_alg_x = pad->r_alg_y = PAD_CENTRE;
                     pad->ldx = pad->ldy = pad->rdx = pad->rdy = 0;
-                    pad->l_ny = pad->l_nx = 0.0f;
+                    pad->l_nx = pad->l_ny = 0.0f;
                 }
                 pad->valid = 1;
-                if (previous_id && previous_id != pad->read_id) {
+                if (previous_id && pad->read_id != previous_id) {
                     pad->stage = PAD_IDENTIFY;
                     pad->analogue_sticks = 0;
                     pad->analogue_buttons = 0;
@@ -246,8 +242,9 @@ int NuPs2ReadPad(NUPAD *pad)
     if (!pad->valid) {
         pad->paddata = pad->paddata_db = pad->paddata_dbr = pad->oldpaddata = 0;
         pad->ldx = pad->ldy = pad->rdx = pad->rdy = 0;
-        pad->l_nx = pad->l_ny = pad->r_nx = pad->r_ny = 0.0f;
-        pad->r_alg_y = pad->l_alg_x = pad->l_alg_y = pad->r_alg_x = PAD_CENTRE;
+        pad->l_nx = pad->l_ny = 0.0f;
+        pad->r_nx = pad->r_ny = 0.0f;
+        pad->r_alg_x = pad->r_alg_y = pad->l_alg_x = pad->l_alg_y = PAD_CENTRE;
         pad->l_algpad_r = pad->l_algpad_l = pad->l_algpad_u = pad->l_algpad_d = 0;
         pad->r_algpad_u = pad->r_algpad_r = pad->r_algpad_d = pad->r_algpad_l = 0;
         pad->l1_alg = pad->r1_alg = pad->l2_alg = pad->r2_alg = 0;
@@ -256,9 +253,12 @@ int NuPs2ReadPad(NUPAD *pad)
     if (PadRecInfo && pad->port == 0) {
         playback = 0;
         if (PadRecInfo->padmode == NUPAD_RECORD && PadRecInfo->padpointer < PadRecInfo->padsize) {
-            if (!pad->valid)
+            if (pad->valid) {
+                memcpy(&PadRecInfo->PadRecData[PadRecInfo->padpointer++], &pad->ok, sizeof(NUPADREC));
+            } else {
                 pad->buttons_hi = 0;
-            memcpy(&PadRecInfo->PadRecData[PadRecInfo->padpointer++], &pad->ok, sizeof(NUPADREC));
+                memcpy(&PadRecInfo->PadRecData[PadRecInfo->padpointer++], &pad->ok, sizeof(NUPADREC));
+            }
         }
         if (PadRecInfo->padmode == NUPAD_PLAY) {
             pad->valid = 1;

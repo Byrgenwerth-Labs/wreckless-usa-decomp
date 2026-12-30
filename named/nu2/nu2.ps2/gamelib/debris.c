@@ -1,5 +1,56 @@
 #include "nu2.h"
 
+/* Our names for particle sizes, limits and encodings. Trigger names are guesses. */
+#define DEB_KEYS 512
+#define DEB_TYPES 256
+#define DEB_STACK_SIZE 32
+#define DEB_STACK_MASK (DEB_STACK_SIZE - 1)
+#define DEB_CHUNK_SIZE 32
+#define DEB_GLASS_CHUNK_SIZE 12
+#define DEB_CHUNK_LIMIT 32
+#define DEB_CONTROLS_PER_CHUNK 2
+#define DEB_BOUNCE_LIMIT(chunks) (((chunks) * 16) / 10)
+#define DEB_MATERIALS 8
+#define DEB_MAT_GLASS 7
+#define DEB_DRAW_GLASS 2
+#define DEB_GEN_BOX 0
+#define DEB_GEN_RADIAL_ROTOR 7
+#define DEB_TRIGGER_NONE 0
+#define DEB_TRIGGER_SWITCH 1
+#define DEB_SOUND_SLOTS 4
+#define DEB_CURVE_SLOTS 8
+#define DEB_TABLE_SIZE 64
+#define DEB_GLASS_ANGLE(vertex) ((vertex) * NU_TURN / 6)
+#define DEB_WATERFALL_SPREAD_ANGLE 14000
+#define DEB_WATERFALL_FLOW_ANGLE 30000
+#define DEB_GS_SCALE 16.0f
+#define DEB_GS_ORIGIN 32768.0f
+#define DEB_SIZE_SCALE 10000.0f
+#define DEB_CULL_MARGIN 0.2f
+#define DEB_UV_BIAS 524288.0f
+#define DEB_UV_RATE_MASK 0xfffff800U
+#define DEB_UV_RANGE_MASK 0x3ff
+#define DEB_INITIAL_RATE 32768.0f
+#define DEB_EXPIRED_TIME 10000000000.0f
+#define DEB_EXPIRED_RATE 128.0f
+#define DEB_TICKS_PER_SECOND 60
+#define DEB_RELEASE_DELAY 4
+#define DEB_IDLE_DELAY 20
+#define DEB_IDLE_VARIATION 8
+
+/* Our names for the pending chunk actions (guesses from Debris). */
+#define DEB_DETACH 0
+#define DEB_REMOVE_SHOT 1
+#define DEB_UNLINK 2
+#define DEB_RECYCLE 3
+#define DEB_BOUNCE_Y 5
+#define DEB_BOUNCE_XZ 6
+#define DEB_DETACH_GLASS 7
+#define DEB_RECYCLE_GLASS 8
+
+/* Unlike MAX, equal arguments select the second value. */
+#define DEBRIS_MAX(a, b) ((a) > (b) ? (a) : (b))
+
 extern int freeDmaDebType;
 extern PartHeader *DmaDebTypes[];
 extern float globaltime;
@@ -26,14 +77,14 @@ extern uv1debdata **freedebchunks;
 extern uv1debdatag **freedebchunksglass;
 extern int freedebchkptr;
 extern int freedebchkptrg;
-extern short freedebkeys[512];
+extern short freedebkeys[DEB_KEYS];
 extern int freedebkeyptr;
-extern debkeydatatype debkeydata[512];
+extern debkeydatatype debkeydata[DEB_KEYS];
 extern PARTICLE_CHUNK_TO_RENDER_TYPE *ParticleChunkRenderStack;
-extern NUMTL *DebMat[8];
+extern NUMTL *DebMat[DEB_MATERIALS];
 extern debinftype *debtab[];
-extern debinftype effecttypes[256];
-extern debkeydatatype *debris_emitter_stack[32];
+extern debinftype effecttypes[DEB_TYPES];
+extern debkeydatatype *debris_emitter_stack[DEB_STACK_SIZE];
 extern int debris_emitter_stack_index;
 extern int ps2_video_fmt;
 extern int PS2_REZ_W;
@@ -54,9 +105,9 @@ debkeydatatype **FindDebrisEffectStack(debkeydatatype *debdata);
 void RemoveDebrisEffectFromStack(debkeydatatype *debdata, debkeydatatype **stack);
 void DebFreeInstantly(int *key);
 
-/* Solves a*t^2 + b*t + c = 0 into *r1 and *r2; returns 1 if a real root exists.
- * Inlined into GenDebIndexBounceY (out-of-line SolveQuadratic is at 0x0021EE60). */
-static inline int SolveQuadratic(float a, float b, float c, float *r1, float *r2)
+/* Solves a*t^2 + b*t + c = 0 into *r1 and *r2 and returns 1 if a real root exists.
+ * The inline helper name is a guess. SolveQuadratic is at 0x0021EE60. */
+static inline int SolveQuadraticInline(float a, float b, float c, float *r1, float *r2)
 {
     float b2;
     float ac4;
@@ -94,6 +145,7 @@ void GenericDebinfoDmaTypeUpdate(debinftype *debinfo)
 {
     PartHeader *hdr;
     int i, j;
+    float span, dt;
 
     if (debinfo->DmaDebTypePointer == NULL) {
         debinfo->DmaDebTypePointer = DmaDebTypes[freeDmaDebType++];
@@ -101,60 +153,58 @@ void GenericDebinfoDmaTypeUpdate(debinftype *debinfo)
 
     hdr = debinfo->DmaDebTypePointer;
     hdr->grav = debinfo->grav;
-    hdr->u0 = hdr->u2 = (int)(debinfo->u1 * 16.0f);
-    hdr->u1 = hdr->u3 = (int)(debinfo->u2 * 16.0f);
-    hdr->v0 = hdr->v1 = (int)(debinfo->v1 * 16.0f);
-    hdr->v2 = hdr->v3 = (int)(debinfo->v2 * 16.0f);
+    hdr->u0 = hdr->u2 = (int)(debinfo->u1 * DEB_GS_SCALE);
+    hdr->u1 = hdr->u3 = (int)(debinfo->u2 * DEB_GS_SCALE);
+    hdr->v0 = hdr->v1 = (int)(debinfo->v1 * DEB_GS_SCALE);
+    hdr->v2 = hdr->v3 = (int)(debinfo->v2 * DEB_GS_SCALE);
 
-    for (i = 0; i < 64; i++) {
-        float t = (float)i / 64.0f;
-        float w = 0.0f;
-        float h = 0.0f;
-        float rot = 0.0f;
-        float r = 0.0f;
-        float g = 0.0f;
-        float b = 0.0f;
-        float a = 0.0f;
+    for (i = 0; i < DEB_TABLE_SIZE; i++) {
+        float t = (float)i / DEB_TABLE_SIZE;
+        float w, h, rot;
+        float r, g, b, a;
         float hw, hh, jibx, jiby;
         PartList *entry;
 
-        for (j = 0; j < 7; j++) {
+        rot = w = h = 0.0f;
+        r = g = b = a = 0.0f;
+
+        for (j = 0; j < DEB_CURVE_SLOTS - 1; j++) {
             if (t >= debinfo->wslot[j].t && t <= debinfo->wslot[j + 1].t) {
-                float dt = t - debinfo->wslot[j].t;
-                float span = debinfo->wslot[j + 1].t - debinfo->wslot[j].t;
+                dt = t - debinfo->wslot[j].t;
+                span = debinfo->wslot[j + 1].t - debinfo->wslot[j].t;
 
                 if (dt == 0.0f) {
                     w = debinfo->wslot[j].w;
                 } else {
-                    w = debinfo->wslot[j].w + (debinfo->wslot[j + 1].w - debinfo->wslot[j].w) * (dt / span);
+                    w = debinfo->wslot[j].w + (dt / span) * (debinfo->wslot[j + 1].w - debinfo->wslot[j].w);
                 }
                 break;
             }
         }
 
-        for (j = 0; j < 7; j++) {
+        for (j = 0; j < DEB_CURVE_SLOTS - 1; j++) {
             if (t >= debinfo->hslot[j].t && t <= debinfo->hslot[j + 1].t) {
-                float dt = t - debinfo->hslot[j].t;
-                float span = debinfo->hslot[j + 1].t - debinfo->hslot[j].t;
+                dt = t - debinfo->hslot[j].t;
+                span = debinfo->hslot[j + 1].t - debinfo->hslot[j].t;
 
                 if (dt == 0.0f) {
                     h = debinfo->hslot[j].h;
                 } else {
-                    h = debinfo->hslot[j].h + (debinfo->hslot[j + 1].h - debinfo->hslot[j].h) * (dt / span);
+                    h = debinfo->hslot[j].h + (dt / span) * (debinfo->hslot[j + 1].h - debinfo->hslot[j].h);
                 }
                 break;
             }
         }
 
-        for (j = 0; j < 7; j++) {
+        for (j = 0; j < DEB_CURVE_SLOTS - 1; j++) {
             if (t >= debinfo->rotslot[j].t && t <= debinfo->rotslot[j + 1].t) {
-                float dt = t - debinfo->rotslot[j].t;
-                float span = debinfo->rotslot[j + 1].t - debinfo->rotslot[j].t;
+                dt = t - debinfo->rotslot[j].t;
+                span = debinfo->rotslot[j + 1].t - debinfo->rotslot[j].t;
 
                 if (dt == 0.0f) {
                     rot = debinfo->rotslot[j].r;
                 } else {
-                    rot = debinfo->rotslot[j].r + (debinfo->rotslot[j + 1].r - debinfo->rotslot[j].r) * (dt / span);
+                    rot = debinfo->rotslot[j].r + (dt / span) * (debinfo->rotslot[j + 1].r - debinfo->rotslot[j].r);
                 }
                 break;
             }
@@ -162,8 +212,8 @@ void GenericDebinfoDmaTypeUpdate(debinftype *debinfo)
 
         hw = w * 0.5f;
         hh = h * 0.5f;
-        jibx = debinfo->jibxamp * SIN16(debinfo->jibxfreq * t * 65536.0f);
-        jiby = debinfo->jibyamp * SIN16(debinfo->jibyfreq * t * 65536.0f);
+        jibx = debinfo->jibxamp * SIN16(debinfo->jibxfreq * t * NU_TURN);
+        jiby = debinfo->jibyamp * SIN16(debinfo->jibyfreq * t * NU_TURN);
 
         entry = &debinfo->DmaDebTypePointer->Data[i];
         entry->x0 = (-hw * COS16(rot) - hh * SIN16(rot) + jibx) * 640.0f / 256.0f;
@@ -175,60 +225,59 @@ void GenericDebinfoDmaTypeUpdate(debinftype *debinfo)
         entry->x1 += entry->dx;
         entry->y1 += entry->dy;
 
-        for (j = 0; j < 7; j++) {
+        for (j = 0; j < DEB_CURVE_SLOTS - 1; j++) {
             if (t >= debinfo->colslot[j].t && t <= debinfo->colslot[j + 1].t) {
-                float dt = t - debinfo->colslot[j].t;
-                float span = debinfo->colslot[j + 1].t - debinfo->colslot[j].t;
+                dt = t - debinfo->colslot[j].t;
+                span = debinfo->colslot[j + 1].t - debinfo->colslot[j].t;
 
                 if (dt == 0.0f) {
                     r = debinfo->colslot[j].r;
                     g = debinfo->colslot[j].g;
                     b = debinfo->colslot[j].b;
                 } else {
-                    r = debinfo->colslot[j].r + (debinfo->colslot[j + 1].r - debinfo->colslot[j].r) * (dt / span);
-                    g = debinfo->colslot[j].g + (debinfo->colslot[j + 1].g - debinfo->colslot[j].g) * (dt / span);
-                    b = debinfo->colslot[j].b + (debinfo->colslot[j + 1].b - debinfo->colslot[j].b) * (dt / span);
+                    r = debinfo->colslot[j].r + (dt / span) * (debinfo->colslot[j + 1].r - debinfo->colslot[j].r);
+                    g = debinfo->colslot[j].g + (dt / span) * (debinfo->colslot[j + 1].g - debinfo->colslot[j].g);
+                    b = debinfo->colslot[j].b + (dt / span) * (debinfo->colslot[j + 1].b - debinfo->colslot[j].b);
                 }
                 break;
             }
         }
 
-        for (j = 0; j < 7; j++) {
+        for (j = 0; j < DEB_CURVE_SLOTS - 1; j++) {
             if (t >= debinfo->alpslot[j].t && t <= debinfo->alpslot[j + 1].t) {
-                float dt = t - debinfo->alpslot[j].t;
-                float span = debinfo->alpslot[j + 1].t - debinfo->alpslot[j].t;
+                dt = t - debinfo->alpslot[j].t;
+                span = debinfo->alpslot[j + 1].t - debinfo->alpslot[j].t;
 
                 if (dt == 0.0f) {
                     a = debinfo->alpslot[j].a;
                 } else {
-                    a = debinfo->alpslot[j].a + (debinfo->alpslot[j + 1].a - debinfo->alpslot[j].a) * (dt / span);
+                    a = debinfo->alpslot[j].a + (dt / span) * (debinfo->alpslot[j + 1].a - debinfo->alpslot[j].a);
                 }
                 break;
             }
         }
 
-        /* VU1 reads RGBA packed into the low byte of each quad float. */
+        /* Pack one colour component into the low byte of each quad float. */
         *(u_char *)&entry->x0 = (int)r;
         *(u_char *)&entry->y0 = (int)g;
         *(u_char *)&entry->dx = (int)b;
         *(u_char *)&entry->dy = (int)a;
     }
 
-    if (debinfo->mat == 7) {
-        float *verts = (float *)&hdr->u0;
-
-        verts[0] = COS16(0 * NU_TURN / 6) * 0.5f;
-        verts[1] = SIN16(0 * NU_TURN / 6) * 0.5f;
-        verts[2] = COS16(1 * NU_TURN / 6) * 0.5f;
-        verts[3] = SIN16(1 * NU_TURN / 6) * 0.5f;
-        verts[4] = COS16(2 * NU_TURN / 6) * 0.5f;
-        verts[5] = SIN16(2 * NU_TURN / 6) * 0.5f;
-        verts[6] = COS16(3 * NU_TURN / 6) * 0.5f;
-        verts[7] = SIN16(3 * NU_TURN / 6) * 0.5f;
-        verts[8] = COS16(4 * NU_TURN / 6) * 0.5f;
-        verts[9] = SIN16(4 * NU_TURN / 6) * 0.5f;
-        verts[10] = COS16(5 * NU_TURN / 6) * 0.5f;
-        verts[11] = SIN16(5 * NU_TURN / 6) * 0.5f;
+    if (debinfo->mat == DEB_MAT_GLASS) {
+        /* Glass reuses the UV words for the first four floating-point vertices. */
+        *(float *)&hdr->u0 = COS16(DEB_GLASS_ANGLE(0)) * 0.5f;
+        *(float *)&hdr->v0 = SIN16(DEB_GLASS_ANGLE(0)) * 0.5f;
+        *(float *)&hdr->u1 = COS16(DEB_GLASS_ANGLE(1)) * 0.5f;
+        *(float *)&hdr->v1 = SIN16(DEB_GLASS_ANGLE(1)) * 0.5f;
+        *(float *)&hdr->u2 = COS16(DEB_GLASS_ANGLE(2)) * 0.5f;
+        *(float *)&hdr->v2 = SIN16(DEB_GLASS_ANGLE(2)) * 0.5f;
+        *(float *)&hdr->u3 = COS16(DEB_GLASS_ANGLE(3)) * 0.5f;
+        *(float *)&hdr->v3 = SIN16(DEB_GLASS_ANGLE(3)) * 0.5f;
+        hdr->p4 = COS16(DEB_GLASS_ANGLE(4)) * 0.5f;
+        hdr->p5 = SIN16(DEB_GLASS_ANGLE(4)) * 0.5f;
+        hdr->p6 = COS16(DEB_GLASS_ANGLE(5)) * 0.5f;
+        hdr->p7 = SIN16(DEB_GLASS_ANGLE(5)) * 0.5f;
     }
 }
 
@@ -243,17 +292,17 @@ uv1deb *GenDebIndex(debkeydatatype *debdata, debinftype *debinfo)
         debdata->pointer = 0;
     }
 
-    if (debinfo->mat == 7) {
-        deb = debdata->chunk[debdata->pointer / 12].glass->debris;
-        deb += debdata->pointer % 12;
+    if (debinfo->mat == DEB_MAT_GLASS) {
+        deb = debdata->chunk[debdata->pointer / DEB_GLASS_CHUNK_SIZE].glass->debris;
+        deb += debdata->pointer % DEB_GLASS_CHUNK_SIZE;
     } else {
-        deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-        deb += debdata->pointer % 32;
+        deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+        deb += debdata->pointer % DEB_CHUNK_SIZE;
     }
 
     debdata->pointer++;
     deb->time = globaltime + timeincrement;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     vec.x = NuRandFloat() * 2.0f * debinfo->variable_start.x - debinfo->variable_start.x;
     vec.y = NuRandFloat() * 2.0f * debinfo->variable_start.y - debinfo->variable_start.y;
@@ -288,12 +337,12 @@ uv1deb *GenDebIndex(debkeydatatype *debdata, debinftype *debinfo)
         if (debdata->pointer >= debdata->debcount) {
             debdata->pointer = 0;
         }
-        if (debinfo->mat == 7) {
-            ghost = debdata->chunk[debdata->pointer / 12].glass->debris;
-            ghost += debdata->pointer % 12;
+        if (debinfo->mat == DEB_MAT_GLASS) {
+            ghost = debdata->chunk[debdata->pointer / DEB_GLASS_CHUNK_SIZE].glass->debris;
+            ghost += debdata->pointer % DEB_GLASS_CHUNK_SIZE;
         } else {
-            ghost = debdata->chunk[debdata->pointer / 32].normal->debris;
-            ghost += debdata->pointer % 32;
+            ghost = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+            ghost += debdata->pointer % DEB_CHUNK_SIZE;
         }
         debdata->pointer++;
         *ghost = *deb;
@@ -318,15 +367,15 @@ uv1deb *GenDebIndexRadial(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     deb->time = globaltime + timeincrement;
     debdata->pointer++;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     angy = (int)(NuRandFloat() * 2.0f * debinfo->variable_emit.y - debinfo->variable_emit.y + debinfo->variable_start.y);
     angz = (int)(NuRandFloat() * 2.0f * debinfo->variable_emit.z - debinfo->variable_emit.z + debinfo->variable_start.z);
@@ -341,7 +390,7 @@ uv1deb *GenDebIndexRadial(debkeydatatype *debdata, debinftype *debinfo)
     deb->z = vec.z;
 
     vec.y = NuRandFloat() * 2.0f * debinfo->variable_emit.x - debinfo->variable_emit.x + debinfo->emitmag;
-    vec.z = vec.x = 0.0f;
+    vec.x = vec.z = 0.0f;
     NuVecRotateZ(&vec, &vec, angz);
     NuVecRotateY(&vec, &vec, angy);
     NuVecMtxTransform(&vec, &vec, &debdata->emitrotmtx);
@@ -366,8 +415,8 @@ uv1deb *GenDebIndexRadial(debkeydatatype *debdata, debinftype *debinfo)
         if (debdata->pointer >= debdata->debcount) {
             debdata->pointer = 0;
         }
-        ghost = debdata->chunk[debdata->pointer / 32].normal->debris;
-        ghost += debdata->pointer % 32;
+        ghost = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+        ghost += debdata->pointer % DEB_CHUNK_SIZE;
         debdata->pointer++;
         *ghost = *deb;
         ghost->time += (float)(i + 1) * debinfo->ghosttime;
@@ -391,15 +440,15 @@ uv1deb *GenDebIndexRadialRotor(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     deb->time = globaltime + timeincrement;
     debdata->pointer++;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     angz = (int)(debdata->rotorz + debinfo->variable_start.z);
     angy = (int)(debdata->rotory + debinfo->variable_start.y);
@@ -414,7 +463,7 @@ uv1deb *GenDebIndexRadialRotor(debkeydatatype *debdata, debinftype *debinfo)
     deb->z = vec.z;
 
     vec.y = NuRandFloat() * 2.0f * debinfo->variable_emit.x - debinfo->variable_emit.x + debinfo->emitmag;
-    vec.z = vec.x = 0.0f;
+    vec.x = vec.z = 0.0f;
     NuVecRotateZ(&vec, &vec, angz);
     NuVecRotateY(&vec, &vec, angy);
     NuVecMtxTransform(&vec, &vec, &debdata->emitrotmtx);
@@ -439,8 +488,8 @@ uv1deb *GenDebIndexRadialRotor(debkeydatatype *debdata, debinftype *debinfo)
         if (debdata->pointer >= debdata->debcount) {
             debdata->pointer = 0;
         }
-        ghost = debdata->chunk[debdata->pointer / 32].normal->debris;
-        ghost += debdata->pointer % 32;
+        ghost = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+        ghost += debdata->pointer % DEB_CHUNK_SIZE;
         debdata->pointer++;
         *ghost = *deb;
         ghost->time += (float)(i + 1) * debinfo->ghosttime;
@@ -476,21 +525,21 @@ uv1deb *GenDebIndexImprovedRadial(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     deb->time = globaltime + timeincrement;
     debdata->pointer++;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
-    angy = (int)(NuRandFloat() * 65536.0f - 32768.0f);
+    angy = (int)(NuRandFloat() * NU_TURN - NU_HALF_TURN);
     zmin = SIN16(debinfo->variable_start.z - debinfo->variable_emit.z);
     zmax = SIN16(debinfo->variable_start.z + debinfo->variable_emit.z);
     angz = NuASin(zmin + NuRandFloat() * (zmax - zmin));
-    angy = (int)(angy * debinfo->variable_emit.y / 32768.0f);
+    angy = (int)(angy * debinfo->variable_emit.y / NU_HALF_TURN);
     angy += debinfo->variable_start.y;
 
     vec.x = debinfo->variable_start.x;
@@ -528,8 +577,8 @@ uv1deb *GenDebIndexImprovedRadial(debkeydatatype *debdata, debinftype *debinfo)
         if (debdata->pointer >= debdata->debcount) {
             debdata->pointer = 0;
         }
-        ghost = debdata->chunk[debdata->pointer / 32].normal->debris;
-        ghost += debdata->pointer % 32;
+        ghost = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+        ghost += debdata->pointer % DEB_CHUNK_SIZE;
         debdata->pointer++;
         *ghost = *deb;
         ghost->time += (float)(i + 1) * debinfo->ghosttime;
@@ -554,19 +603,19 @@ uv1deb *GenDebIndexSpheroid(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     deb->time = globaltime + timeincrement;
     debdata->pointer++;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     vec.x = NuFsqrt(NuRandFloat());
     vec.y = vec.z = 0.0f;
-    angy = (int)(NuRandFloat() * 65536.0f);
+    angy = (int)(NuRandFloat() * NU_TURN);
     angz = NuASin(NuRandFloat() * 2.0f - 1.0f);
     NuVecRotateZ(&vec, &vec, angz);
     NuVecRotateY(&vec, &vec, angy);
@@ -605,8 +654,8 @@ uv1deb *GenDebIndexSpheroid(debkeydatatype *debdata, debinftype *debinfo)
         if (debdata->pointer >= debdata->debcount) {
             debdata->pointer = 0;
         }
-        ghost = debdata->chunk[debdata->pointer / 32].normal->debris;
-        ghost += debdata->pointer % 32;
+        ghost = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+        ghost += debdata->pointer % DEB_CHUNK_SIZE;
         debdata->pointer++;
         *ghost = *deb;
         ghost->time += (float)(i + 1) * debinfo->ghosttime;
@@ -630,14 +679,14 @@ uv1deb *GenDebIndexBounceY(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    chunk = debdata->chunk[debdata->pointer / 32].normal;
-    deb = &chunk->debris[debdata->pointer % 32];
+    chunk = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal;
+    deb = &chunk->debris[debdata->pointer % DEB_CHUNK_SIZE];
     deb->time = globaltime + timeincrement;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     vec.x = NuRandFloat() * 2.0f * debinfo->variable_start.x - debinfo->variable_start.x;
     vec.y = NuRandFloat() * 2.0f * debinfo->variable_start.y - debinfo->variable_start.y;
@@ -655,20 +704,20 @@ uv1deb *GenDebIndexBounceY(debkeydatatype *debdata, debinftype *debinfo)
     deb->my = vec.y;
     deb->mz = vec.z;
 
-    if (SolveQuadratic(debinfo->grav, deb->my, deb->y - debdata->refoff, &t1, &t2)) {
-        if ((t1 < t2 ? t2 : t1) > 0.0f && (t1 < t2 ? t2 : t1) < debinfo->etime) {
-            if (freechunkcontrolsptr < (debrischunks * 16) / 10) {
+    if (SolveQuadraticInline(debinfo->grav, deb->my, deb->y - debdata->refoff, &t1, &t2)) {
+        if (DEBRIS_MAX(t2, t1) > 0.0f && DEBRIS_MAX(t2, t1) < debinfo->etime) {
+            if (freechunkcontrolsptr < DEB_BOUNCE_LIMIT(debrischunks)) {
                 freechunkcontrols[freechunkcontrolsptr]->chunk.normal = chunk;
-                freechunkcontrols[freechunkcontrolsptr]->frames = (int)((t1 < t2 ? t2 : t1) * 60.0f);
+                freechunkcontrols[freechunkcontrolsptr]->frames = (int)(DEBRIS_MAX(t2, t1) * DEB_TICKS_PER_SECOND);
                 freechunkcontrols[freechunkcontrolsptr]->refoff = debdata->refoff;
-                freechunkcontrols[freechunkcontrolsptr]->type = 5;
+                freechunkcontrols[freechunkcontrolsptr]->type = DEB_BOUNCE_Y;
                 freechunkcontrols[freechunkcontrolsptr]->debtype = debdata->type;
                 freechunkcontrols[freechunkcontrolsptr]->refbounce = debdata->refbounce;
                 freechunkcontrols[freechunkcontrolsptr]->debdata = NULL;
                 freechunkcontrols[freechunkcontrolsptr]->refroty = 0;
                 freechunkcontrols[freechunkcontrolsptr]->refrotz = 0;
-                freechunkcontrols[freechunkcontrolsptr]->index = debdata->pointer % 32;
-                freechunkcontrols[freechunkcontrolsptr]->time = (t1 < t2 ? t2 : t1);
+                freechunkcontrols[freechunkcontrolsptr]->index = debdata->pointer % DEB_CHUNK_SIZE;
+                freechunkcontrols[freechunkcontrolsptr]->time = DEBRIS_MAX(t2, t1);
                 AddChunkControlToStack(freechunkcontrols[freechunkcontrolsptr],
                     &debris_chunk_control_stack[debris_chunk_control_stack_index]);
                 freechunkcontrolsptr++;
@@ -711,14 +760,14 @@ uv1deb *GenDebIndexBounceXZ(debkeydatatype *debdata, debinftype *debinfo)
     if (debdata->pointer >= debdata->debcount) {
         debdata->pointer = 0;
     }
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         return NULL;
     }
 
-    chunk = debdata->chunk[debdata->pointer / 32].normal;
-    deb = &chunk->debris[debdata->pointer % 32];
+    chunk = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal;
+    deb = &chunk->debris[debdata->pointer % DEB_CHUNK_SIZE];
     deb->time = globaltime + timeincrement;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     vec.x = NuRandFloat() * 2.0f * debinfo->variable_start.x - debinfo->variable_start.x;
     vec.y = NuRandFloat() * 2.0f * debinfo->variable_start.y - debinfo->variable_start.y;
@@ -750,17 +799,17 @@ uv1deb *GenDebIndexBounceXZ(debkeydatatype *debdata, debinftype *debinfo)
     if ((dot1 < 0.0f && dot2 > 0.0f) || (dot1 > 0.0f && dot2 < 0.0f)) {
         float t = debinfo->etime * ((0.0f - dot1) / (dot2 - dot1));
 
-        if (freechunkcontrolsptr < (debrischunks * 16) / 10) {
+        if (freechunkcontrolsptr < DEB_BOUNCE_LIMIT(debrischunks)) {
             freechunkcontrols[freechunkcontrolsptr]->chunk.normal = chunk;
-            freechunkcontrols[freechunkcontrolsptr]->frames = (int)(t * 60.0f);
+            freechunkcontrols[freechunkcontrolsptr]->frames = (int)(t * DEB_TICKS_PER_SECOND);
             freechunkcontrols[freechunkcontrolsptr]->debtype = debdata->type;
             freechunkcontrols[freechunkcontrolsptr]->refoff = debdata->refoff;
             freechunkcontrols[freechunkcontrolsptr]->refroty = debdata->refroty;
-            freechunkcontrols[freechunkcontrolsptr]->type = 6;
+            freechunkcontrols[freechunkcontrolsptr]->type = DEB_BOUNCE_XZ;
             freechunkcontrols[freechunkcontrolsptr]->refbounce = debdata->refbounce;
             freechunkcontrols[freechunkcontrolsptr]->debdata = NULL;
             freechunkcontrols[freechunkcontrolsptr]->refrotz = 0;
-            freechunkcontrols[freechunkcontrolsptr]->index = debdata->pointer % 32;
+            freechunkcontrols[freechunkcontrolsptr]->index = debdata->pointer % DEB_CHUNK_SIZE;
             freechunkcontrols[freechunkcontrolsptr]->time = t;
             AddChunkControlToStack(freechunkcontrols[freechunkcontrolsptr],
                 &debris_chunk_control_stack[debris_chunk_control_stack_index]);
@@ -796,11 +845,11 @@ uv1deb *GenDebIndexPos(debkeydatatype *debdata, debinftype *debinfo)
         debdata->pointer = 0;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     debdata->pointer++;
     deb->time = globaltime;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     deb->x = rand() * debinfo->rsx + debinfo->osx;
     deb->y = rand() * debinfo->rsy + debinfo->osy;
@@ -829,11 +878,11 @@ uv1deb *GenDebIndexPosRandTime(debkeydatatype *debdata, debinftype *debinfo)
         debdata->pointer = 0;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     debdata->pointer++;
     deb->time = globaltime;
-    deb->etime = 64.0f / (debinfo->etime + (debinfo->etime * rand()) / (RAND_MAX * 0.7f));
+    deb->etime = DEB_TABLE_SIZE / (debinfo->etime + (debinfo->etime * rand()) / (RAND_MAX * 0.7f));
 
     deb->x = rand() * debinfo->rsx + debinfo->osx;
     deb->y = rand() * debinfo->rsy + debinfo->osy;
@@ -863,19 +912,19 @@ uv1deb *GenDebIndexWaterFall(debkeydatatype *debdata, debinftype *debinfo)
         debdata->pointer = 0;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     debdata->pointer++;
     deb->time = globaltime;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
     r = (rand() * 0.6f) / RAND_MAX - 0.3f;
-    deb->x = r * SIN16(14000);
-    deb->z = r * COS16(14000);
+    deb->x = r * SIN16(DEB_WATERFALL_SPREAD_ANGLE);
+    deb->z = r * COS16(DEB_WATERFALL_SPREAD_ANGLE);
 
     r = (rand() * 1.5f) / RAND_MAX + 1.0f;
-    deb->mx = deb->x * 1.5f + r * SIN16(30000);
-    deb->mz = deb->z * 1.5f + r * COS16(30000);
+    deb->mx = deb->x * 1.5f + r * SIN16(DEB_WATERFALL_FLOW_ANGLE);
+    deb->mz = deb->z * 1.5f + r * COS16(DEB_WATERFALL_FLOW_ANGLE);
 
     deb->y = rand() * debinfo->rsy + debinfo->osy;
     deb->my = rand() * debinfo->rvy + debinfo->ovy;
@@ -891,8 +940,7 @@ uv1deb *GenDebIndexWaterFall(debkeydatatype *debdata, debinftype *debinfo)
     return deb;
 }
 
-/* Spawns a waterfall splash debris particle, doubling its existing XZ position into velocity
- * (guess: three unused rand calls remain from removed position/velocity calculations). */
+/* Spawns a splash with horizontal velocity twice its current XZ position. */
 uv1deb *GenDebIndexWaterFallSplash(debkeydatatype *debdata, debinftype *debinfo)
 {
     uv1deb *deb;
@@ -901,12 +949,13 @@ uv1deb *GenDebIndexWaterFallSplash(debkeydatatype *debdata, debinftype *debinfo)
         debdata->pointer = 0;
     }
 
-    deb = debdata->chunk[debdata->pointer / 32].normal->debris;
-    deb += debdata->pointer % 32;
+    deb = debdata->chunk[debdata->pointer / DEB_CHUNK_SIZE].normal->debris;
+    deb += debdata->pointer % DEB_CHUNK_SIZE;
     debdata->pointer++;
     deb->time = globaltime;
-    deb->etime = 64.0f / debinfo->etime;
+    deb->etime = DEB_TABLE_SIZE / debinfo->etime;
 
+    /* Advance the random sequence three times before sampling height and vertical velocity. */
     rand();
     rand();
     rand();
@@ -961,18 +1010,18 @@ void DebrisSetup(VARIPTR *buffer, char *texture, int count)
     unsigned char *ptr;
     int remaining;
     int size;
-    int i;
+    int i, j;
 
     Debris_Init = 1;
     debrischunks = count;
 
     debris_chunk_controls = buffer->voidptr;
-    buffer->intaddr += debrischunks * 2 * sizeof(DebChunkControl);
-    memset(debris_chunk_controls, 0, debrischunks * 2 * sizeof(DebChunkControl));
+    buffer->intaddr += debrischunks * DEB_CONTROLS_PER_CHUNK * sizeof(DebChunkControl);
+    memset(debris_chunk_controls, 0, debrischunks * DEB_CONTROLS_PER_CHUNK * sizeof(DebChunkControl));
 
     freechunkcontrols = buffer->voidptr;
-    buffer->intaddr += debrischunks * 2 * sizeof(DebChunkControl *);
-    memset(freechunkcontrols, 0, debrischunks * 2 * sizeof(DebChunkControl *));
+    buffer->intaddr += debrischunks * DEB_CONTROLS_PER_CHUNK * sizeof(DebChunkControl *);
+    memset(freechunkcontrols, 0, debrischunks * DEB_CONTROLS_PER_CHUNK * sizeof(DebChunkControl *));
 
     freedebchunks = buffer->voidptr;
     buffer->intaddr += debrischunks * sizeof(uv1debdata *);
@@ -1003,49 +1052,51 @@ void DebrisSetup(VARIPTR *buffer, char *texture, int count)
     DebMat[5] = DebCreateMat(DebMat[0], 1, 1, 2, 0);
     DebMat[6] = DebCreateMat(DebMat[0], 0, 1, 0, 0);
 
-    DebMat[7] = NuMtlCreate(1);
-    DebMat[7]->diffuse.r = 1.0f;
-    DebMat[7]->diffuse.g = 1.0f;
-    DebMat[7]->diffuse.b = 1.0f;
-    DebMat[7]->attrib.cull = 2;
-    DebMat[7]->attrib.zmode = 1;
-    DebMat[7]->attrib.filter = 0;
-    DebMat[7]->attrib.lighting = 2;
-    DebMat[7]->attrib.colour = 1;
-    DebMat[7]->attrib.utc = 1;
-    DebMat[7]->attrib.vtc = 1;
-    DebMat[7]->alpha = 0.999f;
-    DebMat[7]->attrib.alpha = 1;
-    DebMat[7]->attrib.afail = 1;
-    DebMat[7]->tid = -1;
-    DebMat[7]->sort_pri = 128;
-    NuMtlUpdate(DebMat[7]);
+    DebMat[DEB_MAT_GLASS] = NuMtlCreate(1);
+    DebMat[DEB_MAT_GLASS]->diffuse.r = 1.0f;
+    DebMat[DEB_MAT_GLASS]->diffuse.g = 1.0f;
+    DebMat[DEB_MAT_GLASS]->diffuse.b = 1.0f;
+    DebMat[DEB_MAT_GLASS]->attrib.cull = 2;
+    DebMat[DEB_MAT_GLASS]->attrib.zmode = 1;
+    DebMat[DEB_MAT_GLASS]->attrib.filter = 0;
+    DebMat[DEB_MAT_GLASS]->attrib.lighting = 2;
+    DebMat[DEB_MAT_GLASS]->attrib.colour = 1;
+    DebMat[DEB_MAT_GLASS]->attrib.utc = 1;
+    DebMat[DEB_MAT_GLASS]->attrib.vtc = 1;
+    DebMat[DEB_MAT_GLASS]->alpha = 0.999f;
+    DebMat[DEB_MAT_GLASS]->attrib.alpha = 1;
+    DebMat[DEB_MAT_GLASS]->attrib.afail = 1;
+    DebMat[DEB_MAT_GLASS]->tid = -1;
+    DebMat[DEB_MAT_GLASS]->sort_pri = 128;
+    NuMtlUpdate(DebMat[DEB_MAT_GLASS]);
 
-    DebMat[7]->vuattr.f32[0] = (PS2_REZ_W * 0.5f * 16.0f - 32768.0f) / (NuPower2(PS2_REZ_W) * 16.0f);
-    DebMat[7]->vuattr.f32[1] = (PS2_REZ_H * 0.5f * 16.0f - 32768.0f) / (NuPower2(PS2_REZ_H) * 16.0f);
-    DebMat[7]->vuattr.f32[2] = 1.0f / 131072.0f;
-    DebMat[7]->vuattr.f32[3] = 0.0f;
-    DebMat[7]->vuattr.f32[4] = 1.0f / (NuPower2(PS2_REZ_W) * 16.0f);
-    DebMat[7]->vuattr.f32[5] = 1.0f / (NuPower2(PS2_REZ_H) * 16.0f);
-    DebMat[7]->vuattr.f32[6] = (PS2_REZ_W - 1.0f) / NuPower2(PS2_REZ_W);
-    DebMat[7]->vuattr.f32[7] = (PS2_REZ_H - 1.0f) / NuPower2(PS2_REZ_H);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[0] = (PS2_REZ_W * 0.5f * DEB_GS_SCALE - DEB_GS_ORIGIN) / (NuPower2(PS2_REZ_W) * DEB_GS_SCALE);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[1] = (PS2_REZ_H * 0.5f * DEB_GS_SCALE - DEB_GS_ORIGIN) / (NuPower2(PS2_REZ_H) * DEB_GS_SCALE);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[2] = 1.0f / 131072.0f;
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[3] = 0.0f;
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[4] = 1.0f / (NuPower2(PS2_REZ_W) * DEB_GS_SCALE);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[5] = 1.0f / (NuPower2(PS2_REZ_H) * DEB_GS_SCALE);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[6] = (PS2_REZ_W - 1.0f) / NuPower2(PS2_REZ_W);
+    DebMat[DEB_MAT_GLASS]->vuattr.f32[7] = (PS2_REZ_H - 1.0f) / NuPower2(PS2_REZ_H);
 
     for (i = 0; debtab[i] != NULL; i++) {
         if (debtab[i]->rate == 0) {
             debtab[i]->rate = 1;
         }
-        debtab[i]->uvanim = (float)((debtab[i]->uw * 60) / debtab[i]->rate);
-        *(int *)&debtab[i]->uvanim = (*(int *)&debtab[i]->uvanim & ~0x7ff) |
-            ((debtab[i]->uw * (debtab[i]->frames - 1)) & 0x3ff);
+        /* Pack the frame range into the UV animation word. The EE build
+         * reads the previous bits before it stores the floating-point rate. */
+        debtab[i]->uvanim = (float)((debtab[i]->uw * DEB_TICKS_PER_SECOND) / debtab[i]->rate);
+        *(unsigned int *)&debtab[i]->uvanim = (*(unsigned int *)&debtab[i]->uvanim & DEB_UV_RATE_MASK) |
+            ((debtab[i]->uw * (debtab[i]->frames - 1)) & DEB_UV_RANGE_MASK);
         debtab[i]->alpslot[0].a /= debtab[i]->etime;
-        debtab[i]->u1 += 524288.0f;
-        debtab[i]->v2 += 524288.0f;
-        debtab[i]->u2 += 524288.0f;
-        debtab[i]->v1 += 524288.0f;
+        debtab[i]->u1 += DEB_UV_BIAS;
+        debtab[i]->u2 += DEB_UV_BIAS;
+        debtab[i]->v1 += DEB_UV_BIAS;
+        debtab[i]->v2 += DEB_UV_BIAS;
     }
 
-    for (i = 0; i < 256; i++) {
-        effecttypes[i].DmaDebTypePointer = NULL;
+    for (j = 0; j < DEB_TYPES; j++) {
+        effecttypes[j].DmaDebTypePointer = NULL;
     }
 
     freeDmaDebType = 0;
@@ -1068,11 +1119,11 @@ void DebrisSetup(VARIPTR *buffer, char *texture, int count)
 
     freedebchkptr = 0;
     freedebchkptrg = 0;
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         freedebkeys[i] = i;
     }
 
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         debkeydata[i].active = 0;
         debkeydata[i].pointer = 0;
         debkeydata[i].rotory = 0;
@@ -1081,22 +1132,22 @@ void DebrisSetup(VARIPTR *buffer, char *texture, int count)
         debkeydata[i].type = 0;
     }
 
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < DEB_STACK_SIZE; i++) {
         debris_emitter_stack[i] = NULL;
     }
     debris_emitter_stack_index = 0;
 
-    for (i = 0; i < 32; i++) {
+    for (i = 0; i < DEB_STACK_SIZE; i++) {
         debris_chunk_control_stack[i] = NULL;
     }
     debris_chunk_control_stack_index = 0;
 
-    for (i = 0; i < debrischunks * 2; i++) {
+    for (i = 0; i < debrischunks * DEB_CONTROLS_PER_CHUNK; i++) {
         freechunkcontrols[i] = &debris_chunk_controls[i];
     }
     freechunkcontrolsptr = 0;
 
-    for (i = 0; i < 256; i++) {
+    for (i = 0; i < DEB_TYPES; i++) {
         size = remaining;
         DmaDebTypes[i] = CreateDmaPartEffectList(ptr, &size);
         ptr += size;
@@ -1117,7 +1168,7 @@ int DebAlloc(void)
 {
     int key;
 
-    if (freedebkeyptr >= 512) {
+    if (freedebkeyptr >= DEB_KEYS) {
         return -1;
     }
 
@@ -1141,15 +1192,15 @@ void DebReAlloc2(debkeydatatype *debdata)
     int i, j;
 
     if (diff > 0) {
-        if (debinfo->mat == 7) {
+        if (debinfo->mat == DEB_MAT_GLASS) {
             if (diff + freedebchkptrg > debrischunksglass) {
                 return;
             }
             for (i = 0; i < diff; i++) {
                 debdata->chunk[i + debdata->count].glass = freedebchunksglass[i + freedebchkptrg];
-                for (j = 0; j < 12; j++) {
+                for (j = 0; j < DEB_GLASS_CHUNK_SIZE; j++) {
                     debdata->chunk[i + debdata->count].glass->debris[j].time = 0.0f;
-                    debdata->chunk[i + debdata->count].glass->debris[j].etime = 32768.0f;
+                    debdata->chunk[i + debdata->count].glass->debris[j].etime = DEB_INITIAL_RATE;
                 }
             }
             if (debdata->count == 0) {
@@ -1173,9 +1224,9 @@ void DebReAlloc2(debkeydatatype *debdata)
             }
             for (i = 0; i < diff; i++) {
                 debdata->chunk[i + debdata->count].normal = freedebchunks[i + freedebchkptr];
-                for (j = 0; j < 32; j++) {
+                for (j = 0; j < DEB_CHUNK_SIZE; j++) {
                     debdata->chunk[i + debdata->count].normal->debris[j].time = 0.0f;
-                    debdata->chunk[i + debdata->count].normal->debris[j].etime = 32768.0f;
+                    debdata->chunk[i + debdata->count].normal->debris[j].etime = DEB_INITIAL_RATE;
                 }
             }
             if (debdata->count == 0) {
@@ -1195,17 +1246,18 @@ void DebReAlloc2(debkeydatatype *debdata)
             return;
         }
     } else {
-        if (freechunkcontrolsptr - diff > debrischunks * 2) {
+        if (freechunkcontrolsptr - diff > debrischunks * DEB_CONTROLS_PER_CHUNK) {
             return;
         }
         for (i = diff; i < 0; i++) {
             freechunkcontrols[freechunkcontrolsptr]->chunk.pointer = debdata->chunk[i + debdata->count].pointer;
             freechunkcontrols[freechunkcontrolsptr]->frames =
-                (int)((debtab[debdata->type]->etime + debtab[debdata->type]->numghosts * debtab[debdata->type]->ghosttime) * 60.0f);
-            if (debinfo->mat == 7) {
-                freechunkcontrols[freechunkcontrolsptr]->type = 7;
+                (int)((debtab[debdata->type]->etime +
+                       debtab[debdata->type]->numghosts * debtab[debdata->type]->ghosttime) * DEB_TICKS_PER_SECOND);
+            if (debinfo->mat == DEB_MAT_GLASS) {
+                freechunkcontrols[freechunkcontrolsptr]->type = DEB_DETACH_GLASS;
             } else {
-                freechunkcontrols[freechunkcontrolsptr]->type = 0;
+                freechunkcontrols[freechunkcontrolsptr]->type = DEB_DETACH;
             }
             AddChunkControlToStack(freechunkcontrols[freechunkcontrolsptr],
                 &debris_chunk_control_stack[debris_chunk_control_stack_index]);
@@ -1244,10 +1296,9 @@ void DebReAlloc2(debkeydatatype *debdata)
         debdata->count = debdata->reqcount;
         if (debdata->debcount == 0) {
             debdata->chunk[0].pointer = NULL;
-        } else {
-            LinkDmaParticalSets(debdata->chunk, debdata->count);
             return;
         }
+        LinkDmaParticalSets(debdata->chunk, debdata->count);
     }
 }
 
@@ -1258,18 +1309,18 @@ void DebReAlloc(debkeydatatype *debdata, int debcount)
     debinftype *debinfo = debtab[debdata->type];
 
     debdata->reqdebcount = debcount;
-    if (debinfo->mat == 7) {
-        debdata->reqcount = (debcount + 11) / 12;
+    if (debinfo->mat == DEB_MAT_GLASS) {
+        debdata->reqcount = (debcount + (DEB_GLASS_CHUNK_SIZE - 1)) / DEB_GLASS_CHUNK_SIZE;
     } else {
-        debdata->reqcount = (debcount + 31) / 32;
+        debdata->reqcount = (debcount + (DEB_CHUNK_SIZE - 1)) / DEB_CHUNK_SIZE;
     }
 
-    if (debdata->reqcount > 32) {
-        debdata->reqcount = 32;
-        if (debinfo->mat == 7) {
-            debdata->reqdebcount = 32 * 12;
+    if (debdata->reqcount > DEB_CHUNK_LIMIT) {
+        debdata->reqcount = DEB_CHUNK_LIMIT;
+        if (debinfo->mat == DEB_MAT_GLASS) {
+            debdata->reqdebcount = DEB_CHUNK_LIMIT * DEB_GLASS_CHUNK_SIZE;
         } else {
-            debdata->reqdebcount = 32 * 32;
+            debdata->reqdebcount = DEB_CHUNK_LIMIT * DEB_CHUNK_SIZE;
         }
     }
 
@@ -1280,8 +1331,8 @@ void DebReAlloc(debkeydatatype *debdata, int debcount)
     }
 }
 
-/* Releases an emitter key while scheduling its active chunks for delayed cleanup so live
- * particles finish playing out; falls back to DebFreeInstantly if the control pool is full. */
+/* Releases a key and schedules cleanup, or frees immediately if the control pool is full.
+ * As in DebFreeInstantly, the type lookup precedes the invalid-key check. */
 void DebFree(int *key)
 {
     debinftype *debinfo = debtab[debkeydata[*key].type];
@@ -1292,7 +1343,7 @@ void DebFree(int *key)
         return;
     }
 
-    if (freechunkcontrolsptr + debkeydata[*key].count > debrischunks * 2) {
+    if (freechunkcontrolsptr + debkeydata[*key].count > debrischunks * DEB_CONTROLS_PER_CHUNK) {
         DebFreeInstantly(key);
         return;
     }
@@ -1303,11 +1354,12 @@ void DebFree(int *key)
 
         freechunkcontrols[freechunkcontrolsptr]->chunk.pointer = debkeydata[*key].chunk[i].pointer;
         freechunkcontrols[freechunkcontrolsptr]->frames =
-            (int)((debtab[debkeydata[*key].type]->etime + debtab[debkeydata[*key].type]->numghosts * debtab[debkeydata[*key].type]->ghosttime) * 60.0f);
-        if (debinfo->mat == 7) {
-            freechunkcontrols[freechunkcontrolsptr]->type = 7;
+            (int)((debtab[debkeydata[*key].type]->etime +
+                   debtab[debkeydata[*key].type]->numghosts * debtab[debkeydata[*key].type]->ghosttime) * DEB_TICKS_PER_SECOND);
+        if (debinfo->mat == DEB_MAT_GLASS) {
+            freechunkcontrols[freechunkcontrolsptr]->type = DEB_DETACH_GLASS;
         } else {
-            freechunkcontrols[freechunkcontrolsptr]->type = 0;
+            freechunkcontrols[freechunkcontrolsptr]->type = DEB_DETACH;
         }
         ctrl = freechunkcontrols[freechunkcontrolsptr];
         ctrl->debdata = &debkeydata[*key];
@@ -1339,41 +1391,29 @@ void DebFree(int *key)
     *key = -1;
 }
 
-/* Unlinks a chunk control node from a stack list.
- * Inlined into RemoveAnyChunkControls (out-of-line RemoveChunkControlFromStack is at 0x0021F2C0). */
-static inline void RemoveChunkControlFromStack(DebChunkControl *ctrl, DebChunkControl **stack)
+/* Unlinks a control and clears the link even if the control was absent. */
+static inline void RemoveChunkControlFromStackInline(DebChunkControl *ctrl, DebChunkControl **stack)
 {
-    DebChunkControl *cur = *stack;
-
-    if (cur == NULL) {
-        return;
-    }
-    if (cur == ctrl) {
-        *stack = ctrl->next;
-        return;
-    }
-    while (1) {
-        if (cur->next == NULL) {
-            return;
+    while (*stack != NULL) {
+        if (*stack == ctrl) {
+            *stack = ctrl->next;
+            break;
         }
-        if (cur->next == ctrl) {
-            cur->next = ctrl->next;
-            return;
-        }
-        cur = cur->next;
+        stack = &(*stack)->next;
     }
+    ctrl->next = NULL;
 }
 
 /* Removes and recycles every pending chunk control referencing chunk across all 32 control stacks.
  * Inlined into DebFreeInstantly (out-of-line RemoveAnyChunkControls is at 0x0021F308). */
-static inline void RemoveAnyChunkControls(void *chunk)
+static inline void RemoveAnyChunkControlsInline(void *chunk)
 {
     int i;
     DebChunkControl *cur;
     DebChunkControl *found;
 
-    for (i = 0; i < 32; i++) {
-        while (1) {
+    for (i = 0; i < DEB_STACK_SIZE; i++) {
+        do {
             cur = debris_chunk_control_stack[i];
             found = NULL;
             while (cur != NULL) {
@@ -1383,19 +1423,19 @@ static inline void RemoveAnyChunkControls(void *chunk)
                 }
                 cur = cur->next;
             }
-            if (found == NULL) {
-                break;
+            if (found != NULL) {
+                RemoveChunkControlFromStackInline(found,
+                    &debris_chunk_control_stack[i]);
+                freechunkcontrolsptr--;
+                freechunkcontrols[freechunkcontrolsptr] = found;
+                found->chunk.pointer = NULL;
             }
-            RemoveChunkControlFromStack(found, &debris_chunk_control_stack[i]);
-            freechunkcontrolsptr--;
-            found->next = NULL;
-            freechunkcontrols[freechunkcontrolsptr] = found;
-            found->chunk.pointer = NULL;
-        }
+        } while (found != NULL);
     }
 }
 
-/* Immediately returns an emitter's chunks, render stack entries, pending controls, and key to their pools. */
+/* Immediately recycles the emitter, its chunks and pending controls.
+ * As in the executable, the type lookup precedes the invalid-key check. */
 void DebFreeInstantly(int *key)
 {
     debinftype *debinfo = debtab[debkeydata[*key].type];
@@ -1406,13 +1446,13 @@ void DebFreeInstantly(int *key)
         return;
     }
 
-    if (debinfo->mat == 7) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
         freedebchkptrg -= debkeydata[*key].count;
         for (i = 0; i < debkeydata[*key].count; i++) {
             freedebchunksglass[i + freedebchkptrg] = debkeydata[*key].chunk[i].glass;
-            for (j = 0; j < 12; j++) {
-                debkeydata[*key].chunk[i].glass->debris[j].time = 10000000000.0f;
-                debkeydata[*key].chunk[i].glass->debris[j].etime = 128.0f;
+            for (j = 0; j < DEB_GLASS_CHUNK_SIZE; j++) {
+                debkeydata[*key].chunk[i].glass->debris[j].time = DEB_EXPIRED_TIME;
+                debkeydata[*key].chunk[i].glass->debris[j].etime = DEB_EXPIRED_RATE;
             }
             for (j = 0; j < debrischunks + debrischunksglass; j++) {
                 if (ParticleChunkRenderStack[j].chunk.glass == debkeydata[*key].chunk[i].glass) {
@@ -1420,15 +1460,15 @@ void DebFreeInstantly(int *key)
                     ParticleChunkRenderStack[j].debinfo = NULL;
                 }
             }
-            RemoveAnyChunkControls(debkeydata[*key].chunk[i].pointer);
+            RemoveAnyChunkControlsInline(debkeydata[*key].chunk[i].pointer);
         }
     } else {
         freedebchkptr -= debkeydata[*key].count;
         for (i = 0; i < debkeydata[*key].count; i++) {
             freedebchunks[i + freedebchkptr] = debkeydata[*key].chunk[i].normal;
-            for (j = 0; j < 32; j++) {
-                debkeydata[*key].chunk[i].normal->debris[j].time = 10000000000.0f;
-                debkeydata[*key].chunk[i].normal->debris[j].etime = 128.0f;
+            for (j = 0; j < DEB_CHUNK_SIZE; j++) {
+                debkeydata[*key].chunk[i].normal->debris[j].time = DEB_EXPIRED_TIME;
+                debkeydata[*key].chunk[i].normal->debris[j].etime = DEB_EXPIRED_RATE;
             }
             for (j = 0; j < debrischunks + debrischunksglass; j++) {
                 if (ParticleChunkRenderStack[j].chunk.normal == debkeydata[*key].chunk[i].normal) {
@@ -1436,7 +1476,7 @@ void DebFreeInstantly(int *key)
                     ParticleChunkRenderStack[j].debinfo = NULL;
                 }
             }
-            RemoveAnyChunkControls(debkeydata[*key].chunk[i].pointer);
+            RemoveAnyChunkControlsInline(debkeydata[*key].chunk[i].pointer);
         }
     }
 
@@ -1489,7 +1529,7 @@ void DebrisStartOffset(int key, int offset)
         return;
     }
 
-    if (debinfo->gensort == 7) {
+    if (debinfo->gensort == DEB_GEN_RADIAL_ROTOR) {
         debkeydata[key].delay = 0;
         debkeydata[key].rotory = offset * debinfo->variable_emit.y;
         debkeydata[key].rotorz = offset * debinfo->variable_emit.z;
@@ -1519,7 +1559,7 @@ static inline void DebrisPosition(int key, float x, float y, float z)
 }
 
 /* Sets an emitter's emission rotation matrix without translation (guess: helper name is ours; inlined into AddVariableShotDebrisEffectMtx3). */
-static inline void DebrisEmitterOrientationMtx(int key, NUMTX *mtx)
+static inline void DebrisEmitterOrientationMtxInline(int key, NUMTX *mtx)
 {
     if (key == -1) {
         return;
@@ -1531,72 +1571,44 @@ static inline void DebrisEmitterOrientationMtx(int key, NUMTX *mtx)
     debkeydata[key].emitrotmtx._32 = 0.0f;
 }
 
-/* Sets an emitter's bounce reflection plane parameters (guess: helper name is ours; inlined into AddDebrisEffect). */
-static inline void DebrisRefPlane(int key, float refoff, float refbounce, short refrotz, short refroty)
+/* Sets the emitter reflection plane. The public copy follows below. */
+static inline void DebrisReflectionOrientationInline(int key, short rotz, short roty, float refoff, float refbounce)
 {
     if (key == -1) {
         return;
     }
 
-    debkeydata[key].refbounce = refbounce;
+    debkeydata[key].refrotz = rotz;
+    debkeydata[key].refroty = roty;
     debkeydata[key].refoff = refoff;
-    debkeydata[key].refrotz = refrotz;
-    debkeydata[key].refroty = refroty;
+    debkeydata[key].refbounce = refbounce;
 }
 
-/* Appends an emitter to a debris emitter stack list (guess: helper name is ours; inlined into AddDebrisEffect). */
-static inline void AddDebrisEffectToStack(debkeydatatype *debdata, debkeydatatype **stack)
+/* Appends an emitter to a scheduling list, clearing its old link first. */
+static inline void AddDebrisEffectToStackInline(debkeydatatype *debdata, debkeydatatype **stack)
 {
-    debkeydatatype *cur;
+    debkeydatatype **link;
 
     if (debdata->next != NULL) {
         debdata->next = NULL;
     }
-    cur = *stack;
-    while (cur != NULL) {
-        stack = &cur->next;
-        cur = cur->next;
+    link = stack;
+    while (*link != NULL) {
+        link = &(*link)->next;
     }
-    *stack = debdata;
+    *link = debdata;
 }
 
-/* Appends a chunk control node to a control stack list (guess: helper name is ours; inlined into AddVariableShotDebrisEffectMtx3). */
+/* Appends a pending control to a scheduling list. */
 static inline void AppendChunkControl(DebChunkControl *ctrl, DebChunkControl **stack)
 {
-    DebChunkControl *cur;
+    DebChunkControl **link = stack;
 
-    cur = *stack;
-    while (cur != NULL) {
-        stack = &cur->next;
-        cur = cur->next;
+    while (*link != NULL) {
+        link = &(*link)->next;
     }
-    *stack = ctrl;
+    *link = ctrl;
     ctrl->next = NULL;
-}
-
-/* Unlinks a chunk control node from a control stack list (guess: helper name is ours; inlined into AddVariableShotDebrisEffectMtx3 and DebrisShift). */
-static inline void UnlinkChunkControl(DebChunkControl *ctrl, DebChunkControl **stack)
-{
-    DebChunkControl *cur = *stack;
-
-    if (cur == NULL) {
-        return;
-    }
-    if (cur == ctrl) {
-        *stack = ctrl->next;
-        return;
-    }
-    while (1) {
-        if (cur->next == NULL) {
-            return;
-        }
-        if (cur->next != ctrl) {
-            cur = cur->next;
-            continue;
-        }
-        cur->next = ctrl->next;
-        return;
-    }
 }
 
 /* Spawns a one-shot burst of debris particles on an effect's shared variable emitter with optional velocity and orientation matrices. */
@@ -1634,7 +1646,7 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
 
     total = count + debinfo->numghosts * count;
     if (debinfo->variable_key == -1) {
-        if (freedebkeyptr >= 512) {
+        if (freedebkeyptr >= DEB_KEYS) {
             return;
         }
         debinfo->variable_key = freedebkeys[freedebkeyptr++];
@@ -1654,17 +1666,17 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
         debdata = &debkeydata[debinfo->variable_key];
     }
 
-    if (debinfo->mat == 7) {
-        if (debdata->debcount + total > debdata->count * 12) {
+    if (debinfo->mat == DEB_MAT_GLASS) {
+        if (debdata->debcount + total > debdata->count * DEB_GLASS_CHUNK_SIZE) {
             if (debdata->count < 0) {
                 debdata->count = 0;
             }
-            new_chunks = (debdata->debcount + total + 11) / 12;
+            new_chunks = (debdata->debcount + total + (DEB_GLASS_CHUNK_SIZE - 1)) / DEB_GLASS_CHUNK_SIZE;
             extra = new_chunks - debdata->count;
             if (freedebchkptrg + extra >= debrischunksglass) {
                 return;
             }
-            if (new_chunks > 32) {
+            if (new_chunks > DEB_CHUNK_LIMIT) {
                 return;
             }
             for (i = 0; i < extra; i++) {
@@ -1676,24 +1688,24 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
                 for (i = 0; i < debrischunks + debrischunksglass; i++) {
                     if (ParticleChunkRenderStack[i].chunk.pointer == NULL) {
                         ParticleChunkRenderStack[i].chunk.glass = debdata->chunk[0].glass;
-                        ParticleChunkRenderStack[i].debdata = debdata;
                         ParticleChunkRenderStack[i].debinfo = debinfo;
+                        ParticleChunkRenderStack[i].debdata = debdata;
                         break;
                     }
                 }
             }
         }
     } else {
-        if (debdata->debcount + total > debdata->count * 32) {
+        if (debdata->debcount + total > debdata->count * DEB_CHUNK_SIZE) {
             if (debdata->count < 0) {
                 debdata->count = 0;
             }
-            new_chunks = (debdata->debcount + total + 31) / 32;
+            new_chunks = (debdata->debcount + total + (DEB_CHUNK_SIZE - 1)) / DEB_CHUNK_SIZE;
             extra = new_chunks - debdata->count;
             if (freedebchkptr + extra >= debrischunks) {
                 return;
             }
-            if (new_chunks > 32) {
+            if (new_chunks > DEB_CHUNK_LIMIT) {
                 return;
             }
             for (i = 0; i < extra; i++) {
@@ -1705,8 +1717,8 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
                 for (i = 0; i < debrischunks + debrischunksglass; i++) {
                     if (ParticleChunkRenderStack[i].chunk.pointer == NULL) {
                         ParticleChunkRenderStack[i].chunk.normal = debdata->chunk[0].normal;
-                        ParticleChunkRenderStack[i].debdata = debdata;
                         ParticleChunkRenderStack[i].debinfo = debinfo;
+                        ParticleChunkRenderStack[i].debdata = debdata;
                         break;
                     }
                 }
@@ -1728,29 +1740,31 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
         debdata->toffmz = 0.0f;
     }
 
-    DebrisEmitterOrientationMtx(debinfo->variable_key, emitmtx);
+    DebrisEmitterOrientationMtxInline(debinfo->variable_key, emitmtx);
 
     for (i = 0; i < count; i++) {
         debdata->genptr(debdata, debinfo);
     }
 
-    for (i = debdata->disposed; i < debdata->count; i++) {
-        if (freechunkcontrolsptr < debrischunks * 2) {
-            DebChunkControl *new_ctrl;
-
-            freechunkcontrols[freechunkcontrolsptr]->chunk.pointer = debdata->chunk[i].pointer;
-            new_ctrl = freechunkcontrols[freechunkcontrolsptr];
-            new_ctrl->frames = (int)((debinfo->etime + debinfo->numghosts * debinfo->ghosttime) * 60.0f);
-            new_ctrl->type = 1;
-            new_ctrl->debdata = debdata;
-            AppendChunkControl(new_ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-            debdata->disposed++;
-            freechunkcontrolsptr++;
+    /* Only newly allocated chunks need controls. Refresh the last one below. */
+    if (debdata->disposed < debdata->count) {
+        for (i = debdata->disposed; i < debdata->count; i++) {
+            if (freechunkcontrolsptr < debrischunks * DEB_CONTROLS_PER_CHUNK) {
+                freechunkcontrols[freechunkcontrolsptr]->chunk.pointer = debdata->chunk[i].pointer;
+                freechunkcontrols[freechunkcontrolsptr]->frames =
+                    (int)((debinfo->etime + debinfo->numghosts * debinfo->ghosttime) * DEB_TICKS_PER_SECOND);
+                freechunkcontrols[freechunkcontrolsptr]->type = DEB_REMOVE_SHOT;
+                freechunkcontrols[freechunkcontrolsptr]->debdata = debdata;
+                AppendChunkControl(freechunkcontrols[freechunkcontrolsptr],
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                debdata->disposed++;
+                freechunkcontrolsptr++;
+            }
         }
     }
 
     if (debdata->disposed == debdata->count) {
-        for (j = 0; j < 32; j++) {
+        for (j = 0; j < DEB_STACK_SIZE; j++) {
             DebChunkControl *cur = debris_chunk_control_stack[j];
 
             while (cur != NULL) {
@@ -1767,11 +1781,12 @@ void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *vel, int cou
         }
 
         if (ctrl != NULL) {
-            ctrl->frames = (int)((debinfo->etime + debinfo->numghosts * debinfo->ghosttime) * 60.0f);
+            ctrl->frames = (int)((debinfo->etime + debinfo->numghosts * debinfo->ghosttime) * DEB_TICKS_PER_SECOND);
             if (stack_idx != debris_chunk_control_stack_index) {
-                UnlinkChunkControl(ctrl, &debris_chunk_control_stack[stack_idx]);
-                ctrl->next = NULL;
-                AppendChunkControl(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[stack_idx]);
+                AppendChunkControl(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
             }
         }
     }
@@ -1824,8 +1839,9 @@ void AddDebrisEffect(int *key, int effect, float x, float y, float z)
     DebrisPosition(*key, x, y, z);
     DebrisEmitterOrientation(*key, 0, 0);
     DebrisOrientation(*key, 0, 0);
-    DebrisRefPlane(*key, 0.0f, 0.9f, 0, 0);
-    AddDebrisEffectToStack(&debkeydata[*key], &debris_emitter_stack[debris_emitter_stack_index]);
+    DebrisReflectionOrientationInline(*key, 0, 0, 0.0f, 0.9f);
+    AddDebrisEffectToStackInline(&debkeydata[*key],
+        &debris_emitter_stack[debris_emitter_stack_index]);
 }
 
 /* Transforms all active debris emitters and detached render-stack chunks by mtx, detaching variable-shot chunks first. */
@@ -1833,7 +1849,7 @@ void DebrisShift(NUMTX *mtx)
 {
     int i, j, k;
 
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         debkeydatatype *debdata = &debkeydata[i];
 
         if (debdata->type != 0) {
@@ -1843,7 +1859,7 @@ void DebrisShift(NUMTX *mtx)
                         DebChunkControl *ctrl = NULL;
                         int stack_idx = 0;
 
-                        for (k = 0; k < 32; k++) {
+                        for (k = 0; k < DEB_STACK_SIZE; k++) {
                             DebChunkControl *cur = debris_chunk_control_stack[k];
 
                             while (cur != NULL) {
@@ -1860,9 +1876,9 @@ void DebrisShift(NUMTX *mtx)
                         }
 
                         if (ctrl != NULL) {
-                            UnlinkChunkControl(ctrl, &debris_chunk_control_stack[stack_idx]);
+                            RemoveChunkControlFromStackInline(ctrl,
+                                &debris_chunk_control_stack[stack_idx]);
                             freechunkcontrolsptr--;
-                            ctrl->next = NULL;
                             freechunkcontrols[freechunkcontrolsptr] = ctrl;
                         }
                     }
@@ -1884,11 +1900,8 @@ void DebrisShift(NUMTX *mtx)
     }
 }
 
-/* Our name for the strict max macro used in DebrisDraw (guess). */
-#define DEBRIS_MAX(a, b) ((a) > (b) ? (a) : (b))
-
-/* Draws all active debris particle chunks matching drawflag (or glass when drawflag == 2),
- * performing distance, portal, and camera frustum culling first (guess: unused first parameter). */
+/* Culls chunks by distance, portal and camera frustum before drawing the requested pass.
+ * The first parameter's meaning is a guess. */
 void DebrisDraw(int group, int drawflag)
 {
     int i;
@@ -1904,7 +1917,7 @@ void DebrisDraw(int group, int drawflag)
         return;
     }
 
-    DebMat[7]->tid = debris_rt;
+    DebMat[DEB_MAT_GLASS]->tid = debris_rt;
 
     for (i = 0; i < debrischunks + debrischunksglass; i++) {
         if (ParticleChunkRenderStack[i].chunk.pointer != NULL) {
@@ -1913,8 +1926,8 @@ void DebrisDraw(int group, int drawflag)
             int skip = 1;
 
             if (debinfo->DmaDebTypePointer != NULL) {
-                if (debinfo->mat == 7) {
-                    if (drawflag == 2) {
+                if (debinfo->mat == DEB_MAT_GLASS) {
+                    if (drawflag == DEB_DRAW_GLASS) {
                         skip = 0;
                     }
                 } else {
@@ -1933,7 +1946,7 @@ void DebrisDraw(int group, int drawflag)
                             }
                         }
 
-                        if (debinfo->gensort == 0 &&
+                        if (debinfo->gensort == DEB_GEN_BOX &&
                             (debinfo->variable_key == -1 || &debkeydata[debinfo->variable_key] != debdata)) {
                             float radius;
 
@@ -1955,13 +1968,13 @@ void DebrisDraw(int group, int drawflag)
                                 max.z = -max.z;
                             }
 
-                            max.x += debinfo->maxsize / 10000.0f;
-                            max.y += debinfo->maxsize / 10000.0f;
-                            max.z += debinfo->maxsize / 10000.0f;
+                            max.x += debinfo->maxsize / DEB_SIZE_SCALE;
+                            max.y += debinfo->maxsize / DEB_SIZE_SCALE;
+                            max.z += debinfo->maxsize / DEB_SIZE_SCALE;
 
-                            max.x += 0.2f;
-                            max.y += 0.2f;
-                            max.z += 0.2f;
+                            max.x += DEB_CULL_MARGIN;
+                            max.y += DEB_CULL_MARGIN;
+                            max.z += DEB_CULL_MARGIN;
 
                             min.x = -max.x;
                             min.y = -max.y;
@@ -2005,7 +2018,7 @@ void DebrisDraw(int group, int drawflag)
 
                     if (draw != 0) {
                         NuMtxTranslate(&mtx, &pos);
-                        if (debinfo->mat == 7) {
+                        if (debinfo->mat == DEB_MAT_GLASS) {
                             NuRndrParticleGroup(
                                 ParticleChunkRenderStack[i].chunk.glass,
                                 ParticleChunkRenderStack[i].debinfo->DmaDebTypePointer,
@@ -2037,16 +2050,16 @@ void DebrisDraw(int group, int drawflag)
 
 /* Finds an emitter's key in debkeydata and frees it via DebFree.
  * Inlined into Debris (out-of-line DebFreeWithoutKey is at 0x0021F3D8). */
-static inline void DebFreeWithoutKey(debkeydatatype *debdata)
+static inline void DebFreeWithoutKeyInline(debkeydatatype *debdata)
 {
     int i;
 
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         if (&debkeydata[i] == debdata) {
             int key = i;
 
             DebFree(&key);
-            return;
+            break;
         }
     }
 }
@@ -2058,27 +2071,19 @@ static inline void UnlinkDebrisEffect(debkeydatatype *debdata, debkeydatatype **
     if (stack == NULL) {
         return;
     }
-    if (*stack != NULL) {
+
+    while (*stack != NULL) {
         if (*stack == debdata) {
             *stack = debdata->next;
-        } else {
-            debkeydatatype *cur = *stack;
-
-            while (cur->next != NULL) {
-                if (cur->next == debdata) {
-                    cur->next = debdata->next;
-                    break;
-                }
-                cur = cur->next;
-            }
+            break;
         }
+        stack = &(*stack)->next;
     }
     debdata->next = NULL;
 }
 
-/* Advances the debris simulation by one frame when enabled and unpaused: updates emitter
- * triggers, collision spheres, chunk allocations, particle generation, intervals, sound timers,
- * emitter scheduling buckets, and delayed chunk-control actions (bounces and chunk recycling). */
+/* Advances emitters, collision spheres and timers, then processes the current
+ * bucket of pending bounces and chunk releases. */
 void Debris(int paused)
 {
     debkeydatatype *debdata;
@@ -2086,6 +2091,8 @@ void Debris(int paused)
     debinftype *debinfo;
     DebChunkControl *ctrl;
     DebChunkControl *ctrlnext;
+    uv1deb *deb;
+    int i, slot, particle_index;
 
     if (render_debris_enabled == 0) {
         return;
@@ -2101,12 +2108,14 @@ void Debris(int paused)
     debdata = debris_emitter_stack[debris_emitter_stack_index];
     while (debdata != NULL) {
         debnext = debdata->next;
-        if (debdata->trigger_type != 0) {
-            if (debdata->trigger_type == 1) {
-                if (debdata->trigger_id != -1) {
-                    debdata->active = object_switches[debdata->trigger_id];
-                }
+        switch (debdata->trigger_type) {
+        case DEB_TRIGGER_NONE:
+            break;
+        case DEB_TRIGGER_SWITCH:
+            if (debdata->trigger_id != -1) {
+                debdata->active = object_switches[debdata->trigger_id];
             }
+            break;
         }
         debdata = debnext;
     }
@@ -2116,8 +2125,6 @@ void Debris(int paused)
         debnext = debdata->next;
         debinfo = debtab[debdata->type];
         if (debinfo->numspheres != 0) {
-            int i;
-
             for (i = 0; i < debinfo->numspheres; i++) {
                 if (debdata->spheres[i].t != -1.0f) {
                     debdata->spheres[i].t += timeincrement;
@@ -2140,7 +2147,7 @@ void Debris(int paused)
                 if (debdata->sphere_next >= debinfo->numspheres) {
                     debdata->sphere_next = 0;
                 }
-                debdata->sphere_next_emit = (debinfo->etime * 60.0f) / debinfo->numspheres;
+                debdata->sphere_next_emit = (debinfo->etime * DEB_TICKS_PER_SECOND) / debinfo->numspheres;
             }
         }
         debdata = debnext;
@@ -2155,53 +2162,56 @@ void Debris(int paused)
         debdata = debnext;
     }
 
-    debdata = debris_emitter_stack[debris_emitter_stack_index];
-    while (debdata != NULL) {
-        debnext = debdata->next;
-        debinfo = debtab[debdata->type];
-        if (debdata->delay == 0) {
-            float dist = CameraEmitterDistance((NUVEC *)&debdata->x);
+    for (debdata = debris_emitter_stack[debris_emitter_stack_index]; debdata != NULL; debdata = debnext) {
+        float dist;
 
-            if (debdata->active != 0) {
-                if (dist < debinfo->cuton || (debinfo->cutoff > 0.0f && dist > debinfo->cutoff)) {
-                    debdata->active = 0;
-                }
-                if (debris_render_group != 0 && debdata->group_id != 0 && debdata->group_id != debris_render_group) {
-                    debdata->active = 0;
+        debinfo = debtab[debdata->type];
+        debnext = debdata->next;
+        if (debdata->delay != 0) {
+            continue;
+        }
+
+        dist = CameraEmitterDistance((NUVEC *)&debdata->x);
+
+        if (debdata->active != 0) {
+            if (dist < debinfo->cuton || (debinfo->cutoff > 0.0f && dist > debinfo->cutoff)) {
+                debdata->active = 0;
+            }
+            if (debris_render_group != 0 && debdata->group_id != 0 && debdata->group_id != debris_render_group) {
+                debdata->active = 0;
+            }
+        }
+
+        if (debdata->active != 0) {
+            if (debdata->reqcount == 0) {
+                DebReAlloc(debdata, debinfo->debnum);
+            }
+            if (debdata->count > 0) {
+                /* Positive rates give particles per frame. Negative rates give frames per particle. */
+                if (debinfo->generate > 0) {
+                    int particle;
+
+                    for (particle = 0; particle < debinfo->generate; particle++) {
+                        debdata->genptr(debdata, debinfo);
+                    }
+                } else if (debinfo->generate < 0) {
+                    if ((globalframes % ABS(debinfo->generate)) == 0) {
+                        debdata->genptr(debdata, debinfo);
+                    }
                 }
             }
-
-            if (debdata->active != 0) {
-                if (debdata->reqcount == 0) {
-                    DebReAlloc(debdata, debinfo->debnum);
+        } else {
+            if (dist >= debinfo->cuton && (debinfo->cutoff == 0.0f || dist <= debinfo->cutoff)) {
+                if (debris_render_group == 0 || debdata->group_id == 0 || debdata->group_id == debris_render_group) {
+                    debdata->active = 1;
                 }
-                if (debdata->count > 0) {
-                    if (debinfo->generate > 0) {
-                        int i;
-
-                        for (i = 0; i < debinfo->generate; i++) {
-                            debdata->genptr(debdata, debinfo);
-                        }
-                    } else if (debinfo->generate < 0) {
-                        if ((globalframes % ABS(debinfo->generate)) == 0) {
-                            debdata->genptr(debdata, debinfo);
-                        }
-                    }
-                }
-            } else {
-                if (dist >= debinfo->cuton && (debinfo->cutoff == 0.0f || dist <= debinfo->cutoff)) {
-                    if (debris_render_group == 0 || debdata->group_id == 0 || debdata->group_id == debris_render_group) {
-                        debdata->active = 1;
-                    }
-                }
-                if (debdata->active == 0) {
-                    if (debdata->reqcount != 0) {
-                        DebReAlloc(debdata, 0);
-                    }
+            }
+            if (debdata->active == 0) {
+                if (debdata->reqcount != 0) {
+                    DebReAlloc(debdata, 0);
                 }
             }
         }
-        debdata = debnext;
     }
 
     debdata = debris_emitter_stack[debris_emitter_stack_index];
@@ -2210,15 +2220,15 @@ void Debris(int paused)
         debinfo = debtab[debdata->type];
         if (debdata->delay == 0) {
             debdata->oncount--;
-            if (debdata->active == 0 && (debinfo->ival_off == 0 || debinfo->ival_off_ran != 0)) {
-                debdata->delay = (NuRand(NULL) % 8) + 20;
-            } else {
+            if (debdata->active != 0) {
                 debdata->delay = 1;
+            } else if (debinfo->ival_off != 0 && debinfo->ival_off_ran == 0) {
+                debdata->delay = 1;
+            } else {
+                debdata->delay = NuRand(NULL) % DEB_IDLE_VARIATION + DEB_IDLE_DELAY;
             }
 
             if (debdata->oncount == 0) {
-                int i;
-
                 debdata->delay += debinfo->ival_off;
                 if (debinfo->ival_off_ran != 0) {
                     debdata->delay += (int)(NuRandFloat() * debinfo->ival_off_ran) + 1;
@@ -2228,7 +2238,7 @@ void Debris(int paused)
                     debdata->oncount += (int)(NuRandFloat() * debinfo->ival_on_ran) + 1;
                 }
 
-                for (i = 0; i < 4; i++) {
+                for (i = 0; i < DEB_SOUND_SLOTS; i++) {
                     if (debinfo->sounds[i].id != -1) {
                         if (debinfo->sounds[i].type == DEBRIS_SOUND_ONEDGE) {
                             debdata->sound_next[i] = debdata->delay;
@@ -2241,8 +2251,8 @@ void Debris(int paused)
                 if (debdata->instances != 0) {
                     debdata->instances--;
                     if (debdata->instances == 0) {
-                        DebFreeWithoutKey(debdata);
-                        debdata->delay = 33;
+                        DebFreeWithoutKeyInline(debdata);
+                        debdata->delay = DEB_STACK_SIZE + 1;
                     }
                 }
             }
@@ -2252,27 +2262,27 @@ void Debris(int paused)
 
     debdata = debris_emitter_stack[debris_emitter_stack_index];
     while (debdata != NULL) {
-        int i;
-
         debnext = debdata->next;
         debinfo = debtab[debdata->type];
         if (debinfo->numspheres != 0) {
             UnlinkDebrisEffect(debdata, &debris_emitter_stack[debris_emitter_stack_index]);
-            AddDebrisEffectToStack(debdata, &debris_emitter_stack[(debris_emitter_stack_index + 1) & 31]);
+            AddDebrisEffectToStackInline(debdata,
+                &debris_emitter_stack[(debris_emitter_stack_index + 1) & DEB_STACK_MASK]);
             debdata->delay--;
-            for (i = 0; i < 4; i++) {
+            for (i = 0; i < DEB_SOUND_SLOTS; i++) {
                 debdata->sound_next[i]--;
             }
         } else {
-            if (debdata->delay >= 32) {
-                debdata->delay -= 32;
-                for (i = 0; i < 4; i++) {
-                    debdata->sound_next[i] -= 32;
+            if (debdata->delay >= DEB_STACK_SIZE) {
+                debdata->delay -= DEB_STACK_SIZE;
+                for (i = 0; i < DEB_SOUND_SLOTS; i++) {
+                    debdata->sound_next[i] -= DEB_STACK_SIZE;
                 }
             } else {
                 UnlinkDebrisEffect(debdata, &debris_emitter_stack[debris_emitter_stack_index]);
-                AddDebrisEffectToStack(debdata, &debris_emitter_stack[(debris_emitter_stack_index + debdata->delay) & 31]);
-                for (i = 0; i < 4; i++) {
+                AddDebrisEffectToStackInline(debdata,
+                    &debris_emitter_stack[(debris_emitter_stack_index + debdata->delay) & DEB_STACK_MASK]);
+                for (i = 0; i < DEB_SOUND_SLOTS; i++) {
                     debdata->sound_next[i] -= debdata->delay;
                 }
                 debdata->delay = 0;
@@ -2281,14 +2291,13 @@ void Debris(int paused)
         debdata = debnext;
     }
 
-    debris_emitter_stack_index = (debris_emitter_stack_index + 1) & 31;
+    debris_emitter_stack_index = (debris_emitter_stack_index + 1) & DEB_STACK_MASK;
 
     ctrl = debris_chunk_control_stack[debris_chunk_control_stack_index];
     while (ctrl != NULL) {
         ctrlnext = ctrl->next;
         if (ctrl->frames == 0) {
-            if (ctrl->type == 5) {
-                uv1deb *deb;
+            if (ctrl->type == DEB_BOUNCE_Y) {
                 float t1, t2;
                 float old_y;
                 int keep = 0;
@@ -2299,22 +2308,23 @@ void Debris(int paused)
                 deb->my = -ctrl->refbounce * (deb->my + ctrl->time * debinfo->grav * 2.0f) - ctrl->time * debinfo->grav * 2.0f;
                 deb->y -= deb->my * ctrl->time - old_y;
 
-                if (SolveQuadratic(debinfo->grav, deb->my, deb->y - ctrl->refoff, &t1, &t2)) {
-                    if ((t1 < t2 ? t2 : t1) < debinfo->etime) {
-                        ctrl->frames = (int)(((t1 < t2 ? t2 : t1) - ctrl->time) * 60.0f);
-                        ctrl->time = (t1 < t2 ? t2 : t1);
+                if (SolveQuadraticInline(debinfo->grav, deb->my, deb->y - ctrl->refoff, &t1, &t2)) {
+                    if (DEBRIS_MAX(t2, t1) < debinfo->etime) {
+                        ctrl->frames = (int)((DEBRIS_MAX(t2, t1) - ctrl->time) * DEB_TICKS_PER_SECOND);
+                        ctrl->time = DEBRIS_MAX(t2, t1);
                         if (ctrl->frames == 0) {
                             if (t2 != t1) {
-                                deb->my = 0.0f;
                                 deb->y = ctrl->refoff;
+                                deb->my = 0.0f;
                             }
                         } else {
-                            if (ctrl->frames >= 32) {
-                                ctrl->frames -= 32;
+                            if (ctrl->frames >= DEB_STACK_SIZE) {
+                                ctrl->frames -= DEB_STACK_SIZE;
                             } else {
-                                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-                                ctrl->next = NULL;
-                                AppendChunkControl(ctrl, &debris_chunk_control_stack[(debris_chunk_control_stack_index + ctrl->frames) & 31]);
+                                RemoveChunkControlFromStackInline(ctrl,
+                                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                                AppendChunkControl(ctrl,
+                                    &debris_chunk_control_stack[(debris_chunk_control_stack_index + ctrl->frames) & DEB_STACK_MASK]);
                                 ctrl->frames = 0;
                             }
                             keep = 1;
@@ -2323,115 +2333,112 @@ void Debris(int paused)
                 }
 
                 if (keep == 0) {
-                    RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                    RemoveChunkControlFromStackInline(ctrl,
+                        &debris_chunk_control_stack[debris_chunk_control_stack_index]);
                     freechunkcontrolsptr--;
-                    ctrl->next = NULL;
                     freechunkcontrols[freechunkcontrolsptr] = ctrl;
                     ctrl->chunk.pointer = NULL;
                 }
-            } else if (ctrl->type == 6) {
+            } else if (ctrl->type == DEB_BOUNCE_XZ) {
                 NUVEC norm = { 1.0f, 0.0f, 0.0f };
-                uv1deb *deb = &ctrl->chunk.normal->debris[ctrl->index];
                 float old_x, old_z;
+                float dx, dz;
                 float dot;
 
+                deb = &ctrl->chunk.normal->debris[ctrl->index];
                 NuVecRotateY(&norm, &norm, ctrl->refroty);
-                old_z = deb->mz * ctrl->time;
                 old_x = deb->mx * ctrl->time;
+                old_z = deb->mz * ctrl->time;
                 dot = (deb->mx * norm.x + deb->mz * norm.z) * -(ctrl->refbounce + 1.0f);
                 deb->mx += dot * norm.x;
                 deb->mz += dot * norm.z;
-                deb->z -= deb->mz * ctrl->time - old_z;
-                deb->x -= deb->mx * ctrl->time - old_x;
+                dx = deb->mx * ctrl->time - old_x;
+                dz = deb->mz * ctrl->time - old_z;
+                deb->x -= dx;
+                deb->z -= dz;
 
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
                 freechunkcontrolsptr--;
-                ctrl->next = NULL;
                 freechunkcontrols[freechunkcontrolsptr] = ctrl;
                 ctrl->chunk.pointer = NULL;
-            } else if (ctrl->type == 3) {
-                int i;
-
+            } else if (ctrl->type == DEB_RECYCLE) {
                 freedebchkptr--;
                 freedebchunks[freedebchkptr] = ctrl->chunk.normal;
-                for (i = 0; i < 32; i++) {
-                    ctrl->chunk.normal->debris[i].time = 10000000000.0f;
-                    ctrl->chunk.normal->debris[i].etime = 128.0f;
+                for (particle_index = 0; particle_index < DEB_CHUNK_SIZE; particle_index++) {
+                    ctrl->chunk.normal->debris[particle_index].time = DEB_EXPIRED_TIME;
+                    ctrl->chunk.normal->debris[particle_index].etime = DEB_EXPIRED_RATE;
                 }
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
                 freechunkcontrolsptr--;
-                ctrl->next = NULL;
                 freechunkcontrols[freechunkcontrolsptr] = ctrl;
                 ctrl->chunk.pointer = NULL;
-            } else if (ctrl->type == 8) {
-                int i;
-
+            } else if (ctrl->type == DEB_RECYCLE_GLASS) {
                 freedebchkptrg--;
                 freedebchunksglass[freedebchkptrg] = ctrl->chunk.glass;
-                for (i = 0; i < 12; i++) {
-                    ctrl->chunk.glass->debris[i].time = 10000000000.0f;
-                    ctrl->chunk.glass->debris[i].etime = 128.0f;
+                for (particle_index = 0; particle_index < DEB_GLASS_CHUNK_SIZE; particle_index++) {
+                    ctrl->chunk.glass->debris[particle_index].time = DEB_EXPIRED_TIME;
+                    ctrl->chunk.glass->debris[particle_index].etime = DEB_EXPIRED_RATE;
                 }
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
                 freechunkcontrolsptr--;
-                ctrl->next = NULL;
                 freechunkcontrols[freechunkcontrolsptr] = ctrl;
                 ctrl->chunk.pointer = NULL;
-            } else if (ctrl->type == 2) {
+            } else if (ctrl->type == DEB_UNLINK) {
                 LinkDmaParticalSets(&ctrl->chunk, 1);
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-                ctrl->next = NULL;
-                AppendChunkControl(ctrl, &debris_chunk_control_stack[(debris_chunk_control_stack_index + 4) & 31]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                AppendChunkControl(ctrl,
+                    &debris_chunk_control_stack[(debris_chunk_control_stack_index + DEB_RELEASE_DELAY) & DEB_STACK_MASK]);
                 ctrl->frames = 0;
-                if (debtab[ctrl->debdata->type]->mat == 7) {
-                    ctrl->type = 8;
+                if (debtab[ctrl->debdata->type]->mat == DEB_MAT_GLASS) {
+                    ctrl->type = DEB_RECYCLE_GLASS;
                 } else {
-                    ctrl->type = 3;
+                    ctrl->type = DEB_RECYCLE;
                 }
-            } else if (ctrl->type == 0 || ctrl->type == 7) {
-                int i;
-
-                for (i = 0; i < debrischunks + debrischunksglass; i++) {
-                    if (ParticleChunkRenderStack[i].chunk.pointer == ctrl->chunk.pointer) {
-                        ParticleChunkRenderStack[i].chunk.pointer = NULL;
-                        ParticleChunkRenderStack[i].debdata = NULL;
-                        ParticleChunkRenderStack[i].debinfo = NULL;
+            } else if (ctrl->type == DEB_DETACH || ctrl->type == DEB_DETACH_GLASS) {
+                for (slot = 0; slot < debrischunks + debrischunksglass; slot++) {
+                    if (ParticleChunkRenderStack[slot].chunk.pointer == ctrl->chunk.pointer) {
+                        ParticleChunkRenderStack[slot].chunk.pointer = NULL;
+                        ParticleChunkRenderStack[slot].debinfo = NULL;
+                        ParticleChunkRenderStack[slot].debdata = NULL;
                         break;
                     }
                 }
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-                ctrl->next = NULL;
-                AppendChunkControl(ctrl, &debris_chunk_control_stack[(debris_chunk_control_stack_index + 4) & 31]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                AppendChunkControl(ctrl,
+                    &debris_chunk_control_stack[(debris_chunk_control_stack_index + DEB_RELEASE_DELAY) & DEB_STACK_MASK]);
                 ctrl->frames = 0;
-                if (ctrl->type == 0) {
-                    ctrl->type = 3;
-                } else if (ctrl->type == 7) {
-                    ctrl->type = 8;
+                if (ctrl->type == DEB_DETACH) {
+                    ctrl->type = DEB_RECYCLE;
+                } else if (ctrl->type == DEB_DETACH_GLASS) {
+                    ctrl->type = DEB_RECYCLE_GLASS;
                 }
-            } else if (ctrl->type == 1) {
-                int idx = 0;
-                int i;
-
+            } else if (ctrl->type == DEB_REMOVE_SHOT) {
+                slot = 0;
                 for (i = 0; i < ctrl->debdata->count; i++) {
                     if (ctrl->debdata->chunk[i].pointer == ctrl->chunk.pointer) {
-                        idx = i;
+                        slot = i;
                         break;
                     }
                 }
-                for (i = idx; i < ctrl->debdata->count - 1; i++) {
+                for (i = slot; i < ctrl->debdata->count - 1; i++) {
                     ctrl->debdata->chunk[i].pointer = ctrl->debdata->chunk[i + 1].pointer;
                 }
                 ctrl->debdata->chunk[ctrl->debdata->count - 1].pointer = NULL;
 
-                ctrl->debdata->disposed--;
                 ctrl->debdata->count--;
+                ctrl->debdata->disposed--;
                 if (ctrl->debdata->count > 0) {
-                    if (debtab[ctrl->debdata->type]->mat == 7) {
-                        ctrl->debdata->pointer -= 12;
-                        ctrl->debdata->debcount -= 12;
+                    if (debtab[ctrl->debdata->type]->mat == DEB_MAT_GLASS) {
+                        ctrl->debdata->pointer -= DEB_GLASS_CHUNK_SIZE;
+                        ctrl->debdata->debcount -= DEB_GLASS_CHUNK_SIZE;
                     } else {
-                        ctrl->debdata->pointer -= 32;
-                        ctrl->debdata->debcount -= 32;
+                        ctrl->debdata->pointer -= DEB_CHUNK_SIZE;
+                        ctrl->debdata->debcount -= DEB_CHUNK_SIZE;
                     }
                 } else {
                     ctrl->debdata->pointer = 0;
@@ -2444,39 +2451,41 @@ void Debris(int paused)
                     ctrl->debdata->chunk[0].pointer = NULL;
                 }
 
-                if (idx == 0) {
+                if (slot == 0) {
                     for (i = 0; i < debrischunks + debrischunksglass; i++) {
                         if (ParticleChunkRenderStack[i].chunk.pointer == ctrl->chunk.pointer) {
                             ParticleChunkRenderStack[i].chunk.pointer = ctrl->debdata->chunk[0].pointer;
                             if (ctrl->debdata->count == 0) {
-                                ParticleChunkRenderStack[i].debdata = NULL;
                                 ParticleChunkRenderStack[i].debinfo = NULL;
+                                ParticleChunkRenderStack[i].debdata = NULL;
                             }
                             break;
                         }
                     }
                 }
 
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-                ctrl->next = NULL;
-                AppendChunkControl(ctrl, &debris_chunk_control_stack[(debris_chunk_control_stack_index + 4) & 31]);
-                ctrl->type = 2;
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                AppendChunkControl(ctrl,
+                    &debris_chunk_control_stack[(debris_chunk_control_stack_index + DEB_RELEASE_DELAY) & DEB_STACK_MASK]);
                 ctrl->frames = 0;
+                ctrl->type = DEB_UNLINK;
             }
         } else {
-            if (ctrl->frames >= 32) {
-                ctrl->frames -= 32;
+            if (ctrl->frames >= DEB_STACK_SIZE) {
+                ctrl->frames -= DEB_STACK_SIZE;
             } else {
-                RemoveChunkControlFromStack(ctrl, &debris_chunk_control_stack[debris_chunk_control_stack_index]);
-                ctrl->next = NULL;
-                AppendChunkControl(ctrl, &debris_chunk_control_stack[(debris_chunk_control_stack_index + ctrl->frames) & 31]);
+                RemoveChunkControlFromStackInline(ctrl,
+                    &debris_chunk_control_stack[debris_chunk_control_stack_index]);
+                AppendChunkControl(ctrl,
+                    &debris_chunk_control_stack[(debris_chunk_control_stack_index + ctrl->frames) & DEB_STACK_MASK]);
                 ctrl->frames = 0;
             }
         }
         ctrl = ctrlnext;
     }
 
-    debris_chunk_control_stack_index = (debris_chunk_control_stack_index + 1) & 31;
+    debris_chunk_control_stack_index = (debris_chunk_control_stack_index + 1) & DEB_STACK_MASK;
     debrisseed = NuRandReadSeed();
 }
 
@@ -2485,19 +2494,19 @@ int LookupDebrisEffectPage(char *name, char pageid)
 {
     int i;
 
-    for (i = 1; i < 256; i++) {
+    for (i = 1; i < DEB_TYPES; i++) {
         if (debtab[i] != NULL && debtab[i]->pageid == pageid && strcmp(debtab[i]->id, name) == 0) {
             return i;
         }
     }
 
-    for (i = 1; i < 256; i++) {
+    for (i = 1; i < DEB_TYPES; i++) {
         if (debtab[i] != NULL && debtab[i]->pageid == 0 && strcmp(debtab[i]->id, name) == 0) {
             return i;
         }
     }
 
-    for (i = 1; i < 256; i++) {
+    for (i = 1; i < DEB_TYPES; i++) {
         if (debtab[i] != NULL && strcmp(debtab[i]->id, name) == 0) {
             return i;
         }
@@ -2506,13 +2515,14 @@ int LookupDebrisEffectPage(char *name, char pageid)
     return -1;
 }
 
-/* Tests a sphere at pos with radius against all active debris collision spheres and returns the first hit emitter index or -1. */
+/* Returns the first emitter hit or -1. Inactive spheres still run the distance
+ * test with the current collision point and radius. */
 int DebrisCollisionCheck(NUVEC *pos, float radius)
 {
     int i, j, k;
     float sph_rad = 0.0f;
 
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         if (debkeydata[i].type != 0 && debkeydata[i].type != -1) {
             debinftype *debinfo = debtab[debkeydata[i].type];
 
@@ -2532,7 +2542,7 @@ int DebrisCollisionCheck(NUVEC *pos, float radius)
                         debris_collide_pt.z += debkeydata[i].z;
 
                         frac = t / debinfo->etime;
-                        for (k = 0; k < 7; k++) {
+                        for (k = 0; k < DEB_CURVE_SLOTS - 1; k++) {
                             if (frac >= debinfo->sphereslot[k].t && frac <= debinfo->sphereslot[k + 1].t) {
                                 break;
                             }
@@ -2618,7 +2628,7 @@ void DebrisDrawGlass(void)
 
     if (NuRndrBeginSceneEx(-1, -2, 1)) {
         if (freedebchkptrg > 0) {
-            DebrisDraw(0, 2);
+            DebrisDraw(0, DEB_DRAW_GLASS);
         }
         NuRainDraw(addr);
         NuRndrEndSceneEx(0);
@@ -2758,10 +2768,10 @@ void DebrisReflectionOrientation(int key, short rotz, short roty, float refoff, 
         return;
     }
 
+    debkeydata[key].refrotz = rotz;
+    debkeydata[key].refroty = roty;
     debkeydata[key].refoff = refoff;
     debkeydata[key].refbounce = refbounce;
-    debkeydata[key].refroty = roty;
-    debkeydata[key].refrotz = rotz;
 }
 
 /* Sets a debris emitter's trigger type, trigger ID, and trigger parameter (guess: parameter order of var relative to type/id). */
@@ -2772,8 +2782,8 @@ void DebrisSetTrigger(int key, int type, int id, float var)
     }
 
     debkeydata[key].trigger_type = type;
-    debkeydata[key].trigger_var = var;
     debkeydata[key].trigger_id = id;
+    debkeydata[key].trigger_var = var;
 }
 
 /* Sets the render group ID of a debris emitter. */
@@ -2797,8 +2807,8 @@ void DebrisSetRoomID(int key, NUGSCENE *gscene)
             debkeydata[key].gscene = gscene;
         }
     } else {
-        debkeydata[key].gscene = NULL;
         debkeydata[key].room_id = -1;
+        debkeydata[key].gscene = NULL;
     }
 }
 
@@ -2854,27 +2864,239 @@ float CameraEmitterDistance(NUVEC *pos)
  * and storing up to max_count position pointers and keys; returns matches found minus skip (guess: parameter names). */
 int DebrisFindAllOfType(int type, NUVEC **positions, int *keys, int max_count, int skip, int only_allocated)
 {
-    int count = -skip;
+    int count = 0;
     int i;
 
-    for (i = 0; i < 512; i++) {
+    for (i = 0; i < DEB_KEYS; i++) {
         if (debkeydata[i].type == type) {
             if (only_allocated == 0 || debkeydata[i].count != 0) {
-                if (count >= 0 && count < max_count) {
+                if (count - skip >= 0 && count - skip < max_count) {
                     if (positions != NULL) {
-                        positions[count] = (NUVEC *)&debkeydata[i].x;
+                        positions[count - skip] = (NUVEC *)&debkeydata[i].x;
                     }
                     if (keys != NULL) {
-                        keys[count] = i;
+                        keys[count - skip] = i;
                     }
                 }
                 count++;
-                if (count >= max_count) {
+                if (count - skip >= max_count) {
                     break;
                 }
             }
         }
     }
 
-    return count;
+    return count - skip;
+}
+
+/* Returns 1 if any glass debris chunks are currently active, 0 otherwise. */
+int DebrisGlassParticlesActive(void)
+{
+    return freedebchkptrg > 0;
+}
+
+/* Sets the debris random number seed. */
+void DebrisSetSeed(long seed)
+{
+    debrisseed = seed;
+}
+
+/* Finds the emitter stack bucket containing debdata and returns a pointer to its head slot, or NULL if not found. */
+debkeydatatype **FindDebrisEffectStack(debkeydatatype *debdata)
+{
+    debkeydatatype **link;
+    int i;
+
+    for (i = 0; i < DEB_STACK_SIZE; i++) {
+        for (link = &debris_emitter_stack[i]; *link != NULL; link = &(*link)->next) {
+            if (*link == debdata) {
+                return &debris_emitter_stack[i];
+            }
+        }
+    }
+    return NULL;
+}
+
+/* Unlinks a debris emitter from the given emitter stack list and clears its next pointer. */
+void RemoveDebrisEffectFromStack(debkeydatatype *debdata, debkeydatatype **stack)
+{
+    if (stack == NULL) {
+        return;
+    }
+
+    while (*stack != NULL) {
+        if (*stack == debdata) {
+            *stack = debdata->next;
+            break;
+        }
+        stack = &(*stack)->next;
+    }
+    debdata->next = NULL;
+}
+
+/* Appends a chunk control node to the tail of the given control stack list. */
+void AddChunkControlToStack(DebChunkControl *ctrl, DebChunkControl **stack)
+{
+    while (*stack != NULL) {
+        stack = &(*stack)->next;
+    }
+    *stack = ctrl;
+    ctrl->next = NULL;
+}
+
+/* Solves a*t^2 + b*t + c = 0 into *r1 and *r2; returns 1 if a real root exists, 0 otherwise. */
+int SolveQuadratic(float a, float b, float c, float *r1, float *r2)
+{
+    float b2;
+    float ac4;
+    float root;
+
+    if (a == 0.0f) {
+        if (b == 0.0f) {
+            return 0;
+        }
+        *r1 = *r2 = -c / b;
+        return 1;
+    }
+
+    b2 = b * b;
+    ac4 = 4.0f * a * c;
+    if (b2 < ac4) {
+        return 0;
+    }
+    if (ac4 == b2) {
+        *r1 = *r2 = -b / (2.0f * a);
+        return 1;
+    }
+
+    root = NuFsqrt(b2 - ac4);
+    *r1 = (-b - root) / (2.0f * a);
+    *r2 = (-b + root) / (2.0f * a);
+    return 1;
+}
+
+/* Spawns a debris particle using GenDebIndex (guess: sorted emitter entry point). */
+uv1deb *GenDebIndexSort(debkeydatatype *debdata, debinftype *debinfo)
+{
+    return GenDebIndex(debdata, debinfo);
+}
+
+/* Sets a debris particle's XZ momentum to twice its XZ position. */
+void GenDebMomAdjFromPos(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx = deb->x * 2.0f;
+    deb->mz = deb->z * 2.0f;
+}
+
+/* Sets a debris particle's XYZ momentum to 5.4 times its XYZ position. */
+void GenDebMomAdjFromPosAll(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx = deb->x * 5.4f;
+    deb->my = deb->y * 5.4f;
+    deb->mz = deb->z * 5.4f;
+}
+
+/* Sets a debris particle's XZ momentum to the negation of its XZ position. */
+void GenDebMomAdjFromPosRev(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx = -deb->x;
+    deb->mz = -deb->z;
+}
+
+/* Sets a splash debris particle's XZ momentum to 4 times its XZ position. */
+void GenDebMomAdjFromSplash(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx = deb->x * 4.0f;
+    deb->mz = deb->z * 4.0f;
+}
+
+/* Sets an ash-rock debris particle's XZ momentum to 16 times its XZ position. */
+void GenDebMomAdjFromAshRock(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx = deb->x * 16.0f;
+    deb->mz = deb->z * 16.0f;
+}
+
+/* Adjusts a tree debris particle's XZ momentum inward, lowers its Y by radial distance, and randomises its lifetime. */
+void GenDebMomAdjFromPosRevTree(debkeydatatype *debdata, debinftype *debinfo, uv1deb *deb)
+{
+    deb->mx += deb->x * -0.6f;
+    deb->mz += deb->z * -0.6f;
+    deb->y -= NuFsqrt(deb->x * deb->x + deb->z * deb->z) * 0.4f;
+    deb->etime = DEB_TABLE_SIZE / (debinfo->etime + (debinfo->etime * rand()) / (RAND_MAX * 0.7f));
+}
+
+/* Creates a copy of a particle material sharing its texture and sort priority with custom blend, depth, filter, and shading attributes. */
+NUMTL *CreateCopyMat(NUMTL *base, int flat, int alpha, int zmode, int filter)
+{
+    NUMTL *mtl;
+
+    mtl = NuMtlCreate(1);
+    mtl->attrib.cull = 2;
+    mtl->attrib.zmode = zmode;
+    mtl->attrib.filter = filter;
+    mtl->diffuse.r = 1.0f;
+    mtl->diffuse.g = 1.0f;
+    mtl->diffuse.b = 1.0f;
+    mtl->alpha = 0.999f;
+    mtl->attrib.alpha = alpha;
+    if (flat) {
+        mtl->attrib.uvmode = 1;
+        mtl->attrib.shade = 0;
+    }
+    mtl->attrib.utc = 1;
+    mtl->attrib.vtc = 1;
+    mtl->tid = base->tid;
+    mtl->sort_pri = base->sort_pri;
+    mtl->attrib.afail = 1;
+    NuMtlUpdate(mtl);
+    return mtl;
+}
+
+/* Unlinks a chunk control node from a control stack list and clears its next pointer. */
+void RemoveChunkControlFromStack(DebChunkControl *ctrl, DebChunkControl **stack)
+{
+    RemoveChunkControlFromStackInline(ctrl, stack);
+}
+
+/* Removes and recycles every pending chunk control referencing chunk across all 32 control stacks. */
+void RemoveAnyChunkControls(void *chunk)
+{
+    RemoveAnyChunkControlsInline(chunk);
+}
+
+/* Finds an emitter's key in debkeydata and frees it via DebFree. */
+void DebFreeWithoutKey(debkeydatatype *debdata)
+{
+    DebFreeWithoutKeyInline(debdata);
+}
+
+/* Copies an emission orientation matrix to a debris emitter and clears its translation component. */
+void DebrisEmitterOrientationMtx(int key, NUMTX *mtx)
+{
+    if (key == -1) {
+        return;
+    }
+
+    debkeydata[key].emitrotmtx = *mtx;
+    debkeydata[key].emitrotmtx._30 = 0.0f;
+    debkeydata[key].emitrotmtx._31 = 0.0f;
+    debkeydata[key].emitrotmtx._32 = 0.0f;
+}
+
+/* Appends a debris emitter to an emitter stack list, clearing its next pointer if set. */
+void AddDebrisEffectToStack(debkeydatatype *debdata, debkeydatatype **stack)
+{
+    if (debdata->next != NULL) {
+        debdata->next = NULL;
+    }
+    while (*stack != NULL) {
+        stack = &(*stack)->next;
+    }
+    *stack = debdata;
+}
+
+/* Stub for updating debris emitter sounds (guess: void parameter list). */
+void DebrisDoSounds(void)
+{
 }

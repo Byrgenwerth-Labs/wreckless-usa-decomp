@@ -17,6 +17,7 @@ typedef struct NuTexAnimList {
 } NuTexAnimList;
 
 int strcasecmp(const char *s, const char *t);
+int abs(int x);
 NUFPAR *NuFParCreate(char *filename);
 int NuFParGetInt(NUFPAR *parser);
 int NuFParGetLine(NUFPAR *parser);

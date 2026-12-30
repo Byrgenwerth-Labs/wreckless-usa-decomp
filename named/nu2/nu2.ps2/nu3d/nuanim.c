@@ -459,14 +459,17 @@ float NuAnimCurve2CalcVal(NUANIMCURVE2 *curve, NUANIMTIME *time, NUANIMKEYTYPES 
         NuSmallKeyArray *packed = data->key_array;
         NUANIMKEYSMALL *left = &packed->keys[base + count - 1];
         NUANIMKEYSMALL *right = left + 1;
-        float val1 = right->val * packed->value;
-        float start = left->val * packed->value;
-        float delta = start - val1;
-        float t0 = (float)left->time;
-        float span = (float)right->time - t0;
-        float a = left->grad * packed->gradient * span;
-        float b = right->grad * packed->gradient * span;
+        float gradient = packed->gradient;
+        float value = packed->value;
+        float t0 = left->time;
+        float span = right->time - t0;
+        float start = left->val * value;
         float t = (time->time - 1.0f - t0) * (1.0f / span);
+        float a = left->grad * gradient * span;
+        float val1 = right->val * value;
+        float delta = start - val1;
+        float b = right->grad * gradient * span;
+
         return t * (t * (t * (2.0f * delta + a + b) - 3.0f * delta - 2.0f * a - b) + a) + start;
     }
     case NUANIMKEYTYPE_INTEGER:
@@ -528,12 +531,10 @@ void NuAnimCurveSetApplyBlendToJoint2(NUANIMCURVESET *set, NUANIMTIME *time,
     float *position;
     int i;
     float weight = 1.0f - blend;
-    char extra;
+    char extra = 0;
 
     if (adjust)
         extra = adjust->flags;
-    else
-        extra = 0;
     if ((set->flags & CURVE_ROTATE) || (set2->flags & CURVE_ROTATE) || (extra & ADD_ROTATION)) {
         for (i = NUANIM_X_ROTATION; i <= NUANIM_Z_ROTATION; i++) {
             GET_CHANNEL(rotA[i - NUANIM_X_ROTATION], set, time, i);
@@ -608,7 +609,12 @@ void NuAnimCurveSetApplyBlendToJoint2(NUANIMCURVESET *set, NUANIMTIME *time,
         offset.z = -joint->locator_offset.z;
         NuMtxTranslate(m, &offset);
     }
-    flipZ(m);
+    m->_02 = -m->_02;
+    m->_12 = -m->_12;
+    m->_20 = -m->_20;
+    m->_21 = -m->_21;
+    m->_23 = -m->_23;
+    m->_32 = -m->_32;
 }
 
 /* Blend two poses with angle wrapping and joint limits. */

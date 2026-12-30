@@ -122,7 +122,7 @@ void NuRndrSetXYOffset(int x, int y);
 void NuRndrSetScissor(int left, int top, int right, int bottom);
 void NuRndrSetFrameMask(unsigned mask, int mode);
 void *vpDmaTag_RetEx(void *ptr, int vif0, int vif1);
-void *vpDmaTag_RefEx(void *ptr, void *addr, int vif0, int vif1);
+VARIPTR vpDmaTag_RefEx(VARIPTR ptr, void *addr, int vif0, int vif1);
 void *vpDmaTag_Next(void *ptr, void *addr);
 void *vpDmaTag_Call(void *ptr, void *addr);
 void *vpDmaTag_Close(void *ptr);
@@ -190,6 +190,7 @@ int NuRndrBurstObjBegin(NUGOBJ *obj, nurndrburst_fn *callback);
 
 #define DMA_CNT 0x10
 #define DMA_REF 0x30
+#define DMA_CALL 0x50
 #define DMA_RET 0x60
 #define NO_JOINT 255
 #define VU_OT_TAG 210
@@ -388,7 +389,7 @@ void NuRndrAnglesZX(NUVEC *v, NUVEC *angles);
 #define VU_SHADOW_DEBUG 0x30e
 #define SHADOW_BATCH 16
 #define GS_COLCLAMP 70
-#define SHADOW_ALPHA_BIT 0x80000000
+#define SHADOW_ALPHA_BIT (128 << 24)
 void DeRotateVectorAngles(NUVEC *v, float *pitch, float *yaw);
 void RotateCyl(NUVEC *v, float pitch, float yaw);
 extern NUMTL *NuLightAddMat2;
@@ -475,7 +476,7 @@ extern int txupload_on, NuLgtHSurf[28];
 extern NUMTL *NuLgtSurf[28], *NuLgtGreyNZMat, *NuLgtBackBuff;
 extern RNDRSTREAM *rndrstream_3d_u;
 void NuVec4ScaleVU0(NUVEC4 *d, NUVEC4 *v, float scale);
-void NuLgtFlareDraw(int paused, NUVEC *pos);
+void NuLgtFlareDraw(int paused);
 void NuLgtLaserDraw(int paused);
 void NuLgtLaserSprDraw(int paused);
 void NuLgtArcLaserDraw(int paused);

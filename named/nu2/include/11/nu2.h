@@ -37,6 +37,7 @@ int sprintf(char *buf, const char *format, ...);
 void *memcpy(void *dst, const void *src, size_t n);
 void *memset(void *dst, int c, size_t n);
 int strcmp(const char *a, const char *b);
+int strcasecmp(const char *a, const char *b);
 int strncmp(const char *a, const char *b, size_t n);
 char *strcpy(char *dst, const char *src);
 char *strcat(char *dst, const char *src);
@@ -393,7 +394,7 @@ void NuMtlDestroy(NUMTL *mtl);
 void NuMtlAnimate(float time, int paused);
 void NuVpInit(void);
 NUCAMERA *NuCameraCreate(void);
-void NuCameraDestroy(NUCAMERA *camera); /* Name is ours (guess); symbol at 0x1a10a0 is masked by gcc2_compiled. */
+void NuCameraDestroy(NUCAMERA *camera);
 void NuCameraSet(NUCAMERA *camera);
 void NuCameraTransformScreen(NUVEC *d, NUVEC *v, int n, NUMTX *m);
 NUMTX *NuCameraGetVPCMtx(void);
@@ -493,6 +494,42 @@ typedef struct {
     short vol_l;
     short vol_r;
 } NuSoundLoopInfo;
+/* Our names for the limits of the sound driver and its RPC buffers. */
+#define NU_SPU_CHANNELS 48
+#define NU_SOUND_LOOPS 8
+#define NU_SOUND_WORDS 1024
+
+extern int nusound_irx_loaded;
+extern float nusound_fade_start;
+extern float nusound_fade_end;
+extern int nusound_dpl_enabled;
+extern int nusound_enabled;
+extern int IOP_Cnt;
+extern int SOUND_STEREO_READY_FLAG;
+extern int SOUND_CD_STATUS;
+extern int SOUND_SPU_ADDR;
+extern int SOUND_STREAM_CD_ACCESS;
+extern int SOUND_IOP_REQUEST_LOAD;
+extern int SOUND_STREAM_STATUS;
+extern int SOUND_SFX_TRANSFER_STATUS;
+extern int SOUND_SFX_TRANSFER_END;
+extern int SOUND_SHUTOFF_STATUS;
+extern volatile unsigned char SOUND_SPUKeyStatus[NU_SPU_CHANNELS];
+extern int SChan;
+extern int Attack;
+extern int Release;
+extern int SOUND_STREAM_SPU_CHAN[4];
+extern int SOUND_STREAM_ID[4];
+extern int SOUND_STREAM_SPU_ADDR[4];
+extern int SOUND_STREAM_PLAY_HALF[4];
+extern int SOUND_STREAM_ENV[4];
+extern NuSoundLoopInfo NuSndLoopInfo[NU_SOUND_LOOPS];
+extern unsigned short senddata[NU_SOUND_WORDS];
+extern short IOPCommandData[NU_SOUND_WORDS];
+extern volatile int sbuff2[128];
+extern NUVEC *NuSoundListenPos;
+extern int NuSndSteroPitch;
+
 void NuSoundInit(NUSOUND_FILENAME_INFO *files);
 void NuSoundInitEx(NUSOUND_FILENAME_INFO *files, int count);
 void NuSoundLocalSet(NUSOUND_FILENAME_INFO *files, int count, int first);
@@ -543,10 +580,16 @@ int DebAlloc(void);
 void DebReAlloc(debkeydatatype *deb, int count);
 void DebReAlloc2(debkeydatatype *deb);
 void DebFreeInstantly(int *key);
-void DebUpdateDma(debinftype *info); /* Name is ours; symbol at 0x216370 is masked by gcc2_compiled. */
+void GenericDebinfoDmaTypeUpdate(debinftype *info);
 void AddVariableShotDebrisEffectMtx3(int effect, NUVEC *pos, NUVEC *a, int count, NUMTX *m, NUMTX *n);
 void Debris(int paused);
 void DebrisDraw(int a, int b);
+extern int NuRainKey, testrain;
+extern NUMTX NuRainOld;
+extern float NuRainFall;
+extern int NuCamAngx, NuCamAngy, NuCamAngxEx;
+extern int NuRainTwist, NuRainWob, NuRainInactive;
+
 void NuRainProcess(int paused);
 void NuRainDrawDrop(int x, int y, float size, float stretch, int alpha);
 void NuRainDrawShape(float pitchCos);
@@ -555,6 +598,24 @@ void NuRainSetFall(float fall);
 void ParticleReset(void);
 int edppLoadPage(char *name, int a, int b);
 void edppDestroyAllParticles(void);
+extern char saveload_prodcode[64];
+extern char saveload_directory[64];
+extern void *iconbuff;
+extern saveload_status_enum saveload_status;
+extern int saveload_error;
+extern int saveload_cardtype;
+extern int saveload_freespace;
+extern int saveload_cardformatted;
+extern int saveload_cardchanged;
+extern int saveload_savepresent;
+extern char fname[32];
+extern char dname[32];
+extern int saveload_slotid;
+extern void *saveload_data;
+extern int saveload_datasize;
+extern char saveload_slotname[32];
+extern int saveload_handle;
+
 void saveloadInit(char *product, char *icon, char *title, unsigned short linebreak);
 int saveloadGetDirectory(void);
 int saveloadLoadIcon(char *filename, void *buffer);

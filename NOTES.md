@@ -59,7 +59,7 @@ The compiler leaves no record of a local that it got rid of, so 153 locals of th
 
 - **Source names.** The compiler was given preprocessed files, so the first record of each unit is a temporary name (`.i`). The real name comes from the first N_SOL record.
 - **Folders.** The game was compiled in `C:\TWL_PS2\DRIVE`, with `code\`. `game_source` in `tools/game.h` and in `tools/stabs.py` takes that prefix away.
-- **nu2** left the names of its functions and all of its types, because the game's files include its headers. Its prototypes aren't recorded. `include/library.h` has those that the game needs, from the registers that the calls fill.
+- **nu2** left the names of its functions and all of its types, because the game's files include its headers. Its prototypes aren't recorded. `include/library.h` has those that the game needs, from the registers that the calls fill. Its functions are in `named/nu2`; some of them follow the version in *LEGO Star Wars* (2005), decompiled by TheCloakedCoder with the later compiler 2.95.3, where the order of statements and the loops are the same.
 
 ## Other releases and games
 

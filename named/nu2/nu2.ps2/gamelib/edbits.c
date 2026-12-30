@@ -36,7 +36,7 @@ void edbitsRegisterSaveFormat(char *gen_dir, char *gen_name, char *gen_ext,
     }
 }
 
-/* Draws a wireframe cube centred at (x, y, z) scaled by (sx, sy, sz) and rotated by two Z/Y pairs; vertex table values are a guess. */
+/* Draws a wireframe cube centred at (x, y, z) scaled by (sx, sy, sz) and rotated by two Z/Y pairs. */
 void edbitsDrawCube(float x, float y, float z, float sx, float sy, float sz,
                     int rotz1, int roty1, int rotz2, int roty2, int colour, NUMTL *mtl)
 {
@@ -44,12 +44,6 @@ void edbitsDrawCube(float x, float y, float z, float sx, float sy, float sz,
     NUVEC p1;
     NUVEC p2;
     float pts[60] = {
-        -1.0f, -1.0f, -1.0f,
-         1.0f, -1.0f, -1.0f,
-         1.0f,  1.0f, -1.0f,
-        -1.0f,  1.0f, -1.0f,
-        -1.0f, -1.0f, -1.0f,
-
         -1.0f, -1.0f,  1.0f,
          1.0f, -1.0f,  1.0f,
          1.0f,  1.0f,  1.0f,
@@ -57,16 +51,22 @@ void edbitsDrawCube(float x, float y, float z, float sx, float sy, float sz,
         -1.0f, -1.0f,  1.0f,
 
         -1.0f, -1.0f, -1.0f,
-        -1.0f, -1.0f,  1.0f,
-        -1.0f,  1.0f,  1.0f,
+         1.0f, -1.0f, -1.0f,
+         1.0f,  1.0f, -1.0f,
         -1.0f,  1.0f, -1.0f,
         -1.0f, -1.0f, -1.0f,
 
-         1.0f, -1.0f, -1.0f,
+        -1.0f, -1.0f,  1.0f,
+        -1.0f, -1.0f, -1.0f,
+        -1.0f,  1.0f, -1.0f,
+        -1.0f,  1.0f,  1.0f,
+        -1.0f, -1.0f,  1.0f,
+
          1.0f, -1.0f,  1.0f,
-         1.0f,  1.0f,  1.0f,
+         1.0f, -1.0f, -1.0f,
          1.0f,  1.0f, -1.0f,
-         1.0f, -1.0f, -1.0f
+         1.0f,  1.0f,  1.0f,
+         1.0f, -1.0f,  1.0f
     };
     int i;
     int j;
@@ -104,33 +104,38 @@ void edbitsDrawCube(float x, float y, float z, float sx, float sy, float sz,
     }
 }
 
-/* Plays a 3D sound effect at pos using the global or level SFX table scaled by edbitsSfxVol. */
+/* Plays a spatial sound at the editor volume. Both game branches use the same
+ * pitch and volume fields in this build. */
 void edbitsSoundPlay(NUVEC *pos, int id)
 {
+    int level_index;
+
     if (nusound_enabled) {
         if (edbits_what_game == 2 || edbits_what_game == 3) {
             if (id < edSfxGlobalCount) {
                 NuSoundPlay3d(pos, id,
-                              (edbitsSfxVol * edSfxGlobalTab[id].vol) / 100,
-                              (edbitsSfxVol * edSfxGlobalTab[id].vol) / 100,
+                              (edSfxGlobalTab[id].vol * edbitsSfxVol) / 100,
+                              (edSfxGlobalTab[id].vol * edbitsSfxVol) / 100,
                               edSfxGlobalTab[id].pitch);
             } else {
+                level_index = id - edSfxGlobalCount;
                 NuSoundPlay3d(pos, id,
-                              (edbitsSfxVol * edSfxLevelTab[id - edSfxGlobalCount].vol) / 100,
-                              (edbitsSfxVol * edSfxLevelTab[id - edSfxGlobalCount].vol) / 100,
-                              edSfxLevelTab[id - edSfxGlobalCount].pitch);
+                              (edSfxLevelTab[level_index].vol * edbitsSfxVol) / 100,
+                              (edSfxLevelTab[level_index].vol * edbitsSfxVol) / 100,
+                              edSfxLevelTab[level_index].pitch);
             }
         } else {
             if (id < edSfxGlobalCount) {
                 NuSoundPlay3d(pos, id,
-                              (edbitsSfxVol * edSfxGlobalTab[id].vol) / 100,
-                              (edbitsSfxVol * edSfxGlobalTab[id].vol) / 100,
+                              (edSfxGlobalTab[id].vol * edbitsSfxVol) / 100,
+                              (edSfxGlobalTab[id].vol * edbitsSfxVol) / 100,
                               edSfxGlobalTab[id].pitch);
             } else {
+                level_index = id - edSfxGlobalCount;
                 NuSoundPlay3d(pos, id,
-                              (edbitsSfxVol * edSfxLevelTab[id - edSfxGlobalCount].vol) / 100,
-                              (edbitsSfxVol * edSfxLevelTab[id - edSfxGlobalCount].vol) / 100,
-                              edSfxLevelTab[id - edSfxGlobalCount].pitch);
+                              (edSfxLevelTab[level_index].vol * edbitsSfxVol) / 100,
+                              (edSfxLevelTab[level_index].vol * edbitsSfxVol) / 100,
+                              edSfxLevelTab[level_index].pitch);
             }
         }
     }
@@ -175,7 +180,7 @@ void edbitsRegisterParticlePage(int page)
     edbits_particle_page = page;
 }
 
-/* Draws a 3D diagonal cross of four corner-to-corner lines centred at (x, y, z); axis table order is a guess. */
+/* Draws a 3D diagonal cross of four corner-to-corner lines centred at (x, y, z). */
 void edbitsDrawDiagonalCross(float x, float y, float z, float size, unsigned int colour, NUMTL *mtl)
 {
     NUVTX_TC1 vtx[2];
@@ -183,7 +188,7 @@ void edbitsDrawDiagonalCross(float x, float y, float z, float size, unsigned int
          1.0f,  1.0f,  1.0f,
         -1.0f,  1.0f,  1.0f,
          1.0f, -1.0f,  1.0f,
-         1.0f,  1.0f, -1.0f
+        -1.0f, -1.0f,  1.0f
     };
     int i;
 
@@ -200,7 +205,7 @@ void edbitsDrawDiagonalCross(float x, float y, float z, float size, unsigned int
     }
 }
 
-/* Draws an axis-aligned 3D cross of three lines centred at (x, y, z); axis table order is a guess. */
+/* Draws an axis-aligned 3D cross of three lines centred at (x, y, z). */
 void edbitsDrawCross(float x, float y, float z, float size, unsigned int colour, NUMTL *mtl)
 {
     NUVTX_TC1 vtx[2];
@@ -256,7 +261,9 @@ char *edbitsGetSoundName(int id)
     }
 }
 
-/* Draws a 10-segment horizontal wireframe circle in the XZ plane centred at pos; float parameter position is a guess. */
+#define EDBITS_CIRCLE_SEGMENTS 10
+
+/* Draws a 10-segment horizontal wireframe circle in the XZ plane centred at pos. Float parameter order is a guess. */
 void edbitsDrawCircleXY(NUVEC *pos, float radius, int colour, NUMTL *mtl)
 {
     NUVTX_TC1 vtx[2];
@@ -268,21 +275,20 @@ void edbitsDrawCircleXY(NUVEC *pos, float radius, int colour, NUMTL *mtl)
     vtx[0].diffuse = colour;
     vtx[1].diffuse = colour;
 
-    for (i = 1; i <= 10; i++) {
+    for (i = 1; i <= EDBITS_CIRCLE_SEGMENTS; i++) {
         vtx[0].pnt = vtx[1].pnt;
-        vtx[1].pnt.x = pos->x + SIN16((i * NU_TURN) / 10) * radius;
         vtx[1].pnt.y = pos->y;
-        vtx[1].pnt.z = pos->z + COS16((i * NU_TURN) / 10) * radius;
+        vtx[1].pnt.x = pos->x + SIN16((i * NU_TURN) / EDBITS_CIRCLE_SEGMENTS) * radius;
+        vtx[1].pnt.z = pos->z + COS16((i * NU_TURN) / EDBITS_CIRCLE_SEGMENTS) * radius;
         NuRndrLine3d(vtx, mtl, NULL);
     }
 }
 
-/* Draws a 10-segment wireframe circle centred at pos and rotated by rotz then roty; float parameter position is a guess. */
+/* Draws a 10-segment wireframe circle centred at pos and rotated by rotz then roty. Float parameter order is a guess. */
 void edbitsDrawCircleTilted(NUVEC *pos, float radius, int colour, NUMTL *mtl, int rotz, int roty)
 {
     NUVTX_TC1 vtx[2];
     int i;
-    int angle;
 
     vtx[1].pnt.x = 0.0f;
     vtx[1].pnt.y = 0.0f;
@@ -295,12 +301,11 @@ void edbitsDrawCircleTilted(NUVEC *pos, float radius, int colour, NUMTL *mtl, in
     vtx[0].diffuse = colour;
     vtx[1].diffuse = colour;
 
-    for (i = 1; i <= 10; i++) {
+    for (i = 1; i <= EDBITS_CIRCLE_SEGMENTS; i++) {
         vtx[0].pnt = vtx[1].pnt;
-        angle = (i * NU_TURN) / 10;
-        vtx[1].pnt.x = SIN16(angle) * radius;
+        vtx[1].pnt.x = SIN16((i * NU_TURN) / EDBITS_CIRCLE_SEGMENTS) * radius;
         vtx[1].pnt.y = 0.0f;
-        vtx[1].pnt.z = COS16(angle) * radius;
+        vtx[1].pnt.z = COS16((i * NU_TURN) / EDBITS_CIRCLE_SEGMENTS) * radius;
         NuVecRotateZ(&vtx[1].pnt, &vtx[1].pnt, rotz);
         NuVecRotateY(&vtx[1].pnt, &vtx[1].pnt, roty);
         vtx[1].pnt.x += pos->x;

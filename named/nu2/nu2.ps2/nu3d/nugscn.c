@@ -62,15 +62,17 @@ static inline unsigned int sceneAddress(int alignment)
 /* Reserve permanent scene data from the low end of the buffer. */
 static inline void *sceneAlloc(int size, int alignment)
 {
+    unsigned int addr = sceneAddress(alignment);
     VARIPTR result;
 
-    result.intaddr = sceneAddress(alignment);
-    if (result.intaddr + size < buffer_tmpptr.intaddr) {
+    if (addr + size < buffer_tmpptr.intaddr) {
+        result.intaddr = addr;
         buffer_freeptr->intaddr = result.intaddr + size;
-        return result.voidptr;
+    } else {
+        NuErrorProlog(SCENE_FILE, 493)("NuGScnBufferAllocAligned failed, scene buffer overrun. ");
+        result.voidptr = NULL;
     }
-    NuErrorProlog(SCENE_FILE, 493)("NuGScnBufferAllocAligned failed, scene buffer overrun. ");
-    return NULL;
+    return result.voidptr;
 }
 
 /* Exchange red and blue without changing alpha. */
@@ -101,6 +103,12 @@ static inline float cornerRadius2(NUVEC *lo, NUVEC *hi)
     r = MAX(r, x1 + y0 + z1);
     r = MAX(r, x0 + y1 + z1);
     return MAX(r, x1 + y1 + z1);
+}
+
+/* Return the larger of two floats using a strict greater-than test. */
+static inline float maxFloat(float a, float b)
+{
+    return a > b ? a : b;
 }
 
 /* Look up the spline point size, defaulting to a single vector. */
@@ -182,7 +190,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
     unsigned char colour[4], *pal;
     void *storage = NuMemAllocFn(MAX_NATIVE_TEXTURE + GSC_FILE_ALIGN - 1, SCENE_FILE, 674);
     void *native = (void *)NU_ALIGN((unsigned int)storage, GSC_FILE_ALIGN);
-    int count, i, j, size, tid, pad;
+    int count, i, k, imgsize, palsize, size, tid, pad, words;
     unsigned int pos;
 
     NuDebugMsgProlog(SCENE_FILE, 677)("Reading texture set header...");
@@ -202,15 +210,18 @@ static void CvtNuIFFTextureSet(NUFILE file)
         tex.pal = NULL;
         if (tex.mmcnt == 1)
             tex.mmcnt = 0;
-        size = NuTexImgSizeMM(tex.type, tex.width, tex.height, tex.mmcnt);
-        tex.bits = NuMemAllocFn(size, SCENE_FILE, 709);
-        NuFileRead(file, tex.bits, size);
-        size = NuTexPalSize(tex.type);
-        if (size) {
-            tex.pal = NuMemAllocFn(size, SCENE_FILE, 717);
-            NuFileRead(file, tex.pal, size);
+        tex.pal = NULL;
+        imgsize = NuTexImgSizeMM(tex.type, tex.width, tex.height, tex.mmcnt);
+        tex.bits = NuMemAllocFn(imgsize, SCENE_FILE, 709);
+        NuFileRead(file, tex.bits, imgsize);
+        palsize = NuTexPalSize(tex.type);
+        if (palsize) {
+            int j = 0;
+
+            tex.pal = NuMemAllocFn(palsize, SCENE_FILE, 717);
+            NuFileRead(file, tex.pal, palsize);
             pal = (unsigned char *)tex.pal;
-            for (j = 0; j < size; j += 4) {
+            while (j < palsize) {
                 colour[0] = pal[j];
                 colour[1] = pal[j + 1];
                 colour[2] = pal[j + 2];
@@ -219,6 +230,7 @@ static void CvtNuIFFTextureSet(NUFILE file)
                 pal[j + 1] = colour[2];
                 pal[j + 2] = colour[1];
                 pal[j + 3] = colour[0] >> 1;
+                j += 4;
             }
         }
         NuFileEndBlkRead(file);
@@ -235,12 +247,9 @@ static void CvtNuIFFTextureSet(NUFILE file)
         pos = NuFilePos(fhout);
         pad = NU_ALIGN(pos, GSC_FILE_ALIGN) - pos - sizeof(int);
         NuFileWriteInt(fhout, pad);
-        j = pad / 4;
-        if (j > 0) {
-            do {
-                NuFileWriteInt(fhout, 0);
-            } while (--j);
-        }
+        words = pad / 4;
+        for (k = 0; k < words; k++)
+            NuFileWriteInt(fhout, 0);
         NuFileWrite(fhout, native, size);
         NuTexDestroy(tid);
         if (tex.pal)
@@ -379,8 +388,8 @@ static void CalcDimsWrite(NUVEC *origin)
 static void CvtNuIFFGeomDef(NUFILE file)
 {
     NUVEC origin;
-    char *refs = NULL;
-    int type, count, i, start, patch, end, triangles, size;
+    char *refs;
+    int lod, type, count, i, j, start, patch, end, triangles, size;
 
     NuFileWriteInt(fhout, NuFileReadInt(file));
     /* The reader discards these three padding words. */
@@ -391,42 +400,49 @@ static void CvtNuIFFGeomDef(NUFILE file)
         refs = NuMemAllocFn(GSC_COLOUR_BYTES, SCENE_FILE, 1050);
         NuCvtGeoBeginColourRef(refs);
     }
-    type = NuFileReadInt(file);
-    NuFileWriteInt(fhout, type);
-    nugscn_gobj_min.x = nugscn_gobj_min.y = nugscn_gobj_min.z = GSC_EXTREME;
-    nugscn_gobj_max.x = nugscn_gobj_max.y = nugscn_gobj_max.z = -GSC_EXTREME;
-    switch (type) {
-    case NUGOBJ_MESH:
-        NuFileRead(file, &origin, sizeof(origin));
-        count = NuFileReadInt(file);
-        NuFileWriteInt(fhout, count);
-        NuFileWrite(fhout, &origin, sizeof(origin));
-        patch = NuFilePos(fhout);
-        NuFileWriteInt(fhout, 0);
-        NuFileWriteInt(fhout, 0);
-        NuFileWriteInt(fhout, 0);
-        triangles = info_tricount + info_tristripcount;
-        start = NuFilePos(file);
-        for (i = 0; i < count; i++)
-            CvtNuIFFGeom(file, 0);
-        NuFileSeek(file, start, NUFILE_SEEK_START);
-        for (i = 0; i < count; i++)
-            CvtNuIFFGeom(file, 1);
-        end = NuFilePos(fhout);
-        NuFileSeek(fhout, patch, NUFILE_SEEK_START);
-        NuFileWriteInt(fhout, info_tricount + info_tristripcount - triangles);
-        NuFileSeek(fhout, end, NUFILE_SEEK_START);
-        break;
-    case NUGOBJ_FACEON:
-        count = NuFileReadInt(file);
-        NuFileWriteInt(fhout, count);
-        NuFileWriteInt(fhout, 0);
-        NuFileWriteInt(fhout, 0);
-        for (i = 0; i < count; i++)
-            CvtNuIFFFaceOnGeom(file);
-        break;
+    /* Single-iteration loop preserved from the original object converter (guess). */
+    for (lod = 0; lod < 1; lod++) {
+        type = NuFileReadInt(file);
+        NuFileWriteInt(fhout, type);
+        nugscn_gobj_min.x = GSC_EXTREME;
+        nugscn_gobj_min.y = GSC_EXTREME;
+        nugscn_gobj_min.z = GSC_EXTREME;
+        nugscn_gobj_max.x = -GSC_EXTREME;
+        nugscn_gobj_max.y = -GSC_EXTREME;
+        nugscn_gobj_max.z = -GSC_EXTREME;
+        switch (type) {
+        case NUGOBJ_MESH:
+            NuFileRead(file, &origin, sizeof(origin));
+            count = NuFileReadInt(file);
+            NuFileWriteInt(fhout, count);
+            NuFileWrite(fhout, &origin, sizeof(origin));
+            patch = NuFilePos(fhout);
+            NuFileWriteInt(fhout, 0);
+            NuFileWriteInt(fhout, 0);
+            NuFileWriteInt(fhout, 0);
+            triangles = info_tricount + info_tristripcount;
+            start = NuFilePos(file);
+            for (i = 0; i < count; i++)
+                CvtNuIFFGeom(file, 0);
+            NuFileSeek(file, start, NUFILE_SEEK_START);
+            for (j = 0; j < count; j++)
+                CvtNuIFFGeom(file, 1);
+            end = NuFilePos(fhout);
+            NuFileSeek(fhout, patch, NUFILE_SEEK_START);
+            NuFileWriteInt(fhout, info_tricount + info_tristripcount - triangles);
+            NuFileSeek(fhout, end, NUFILE_SEEK_START);
+            break;
+        case NUGOBJ_FACEON:
+            count = NuFileReadInt(file);
+            NuFileWriteInt(fhout, count);
+            NuFileWriteInt(fhout, 0);
+            NuFileWriteInt(fhout, 0);
+            for (i = 0; i < count; i++)
+                CvtNuIFFFaceOnGeom(file);
+            break;
+        }
+        CalcDimsWrite(&origin);
     }
-    CalcDimsWrite(&origin);
     if (nugscn_generate_colourref) {
         size = NU_ALIGN16(NuCvtGeoEndColourRef() - refs);
         NuFileWriteInt(fhout, size);
@@ -1271,12 +1287,12 @@ NUGSCENE *NuGScnDuplicate(NUGSCENE *scene, VARIPTR *buffer)
 /* Bind mesh and billboard packets in place, fix DMA links and compute object radii. */
 static void ReadObjSet(NUFILE file)
 {
-    NUVEC origin, lo, hi;
-    int count, colours, i, j, k, flags, parts, pad, size, triangles;
+    NUVEC origin;
+    int count, colours, i, j, k, lod, flags, parts, pad, size, triangles;
     NUGOBJ *obj;
     NUGEOM *geom;
     NUFACEONGEOM *face;
-    sceDmaTag *tag;
+    sceDmaTag *tag, *base;
 
     memset(&origin, 0, sizeof(origin));
     NuDebugMsgProlog(SCENE_FILE, 2635)("Reading Objset set...");
@@ -1294,89 +1310,114 @@ static void ReadObjSet(NUFILE file)
         gscene->gobjs[i] = obj;
         memset(obj, 0, sizeof(*obj));
         obj->flags = flags;
-        obj->type = NuFileReadInt(file);
-        switch (obj->type) {
-        case NUGOBJ_MESH:
-            parts = NuFileReadInt(file);
-            NuFileRead(file, &obj->origin, sizeof(NUVEC));
-            geom = sceneAlloc(parts * sizeof(*geom), 4);
-            memset(geom, 0, parts * sizeof(*geom));
-            triangles = NuFileReadInt(file);
-            NuFileReadInt(file);
-            NuFileReadInt(file);
-            obj->geom = geom;
-            /* The mesh array is cleared again after the three header reads. */
-            memset(geom, 0, parts * sizeof(*geom));
-            for (j = 0; j < parts; j++, geom++) {
-                if (j != parts - 1)
-                    geom->next = geom + 1;
+        /* Single-iteration loop preserved from the original loader (guess). */
+        for (lod = 0; lod < 1; lod++, obj++) {
+            obj->type = NuFileReadInt(file);
+            switch (obj->type) {
+            case NUGOBJ_MESH:
+                parts = NuFileReadInt(file);
+                NuFileRead(file, &obj->origin, sizeof(NUVEC));
+                geom = sceneAlloc(parts * sizeof(*geom), 4);
+                memset(geom, 0, parts * sizeof(*geom));
+                triangles = NuFileReadInt(file);
                 NuFileReadInt(file);
-                pad = NuFileReadInt(file);
-                geom->mtl = gscene->mtls[NuFileReadInt(file)];
-                NuMemFileSeek(file, pad, NUFILE_SEEK_CURRENT);
-                size = NuFileReadInt(file);
-                if (size & NU_ALIGN_MASK)
-                    NuErrorProlog(SCENE_FILE, 2694)("invalid qwc");
-                if (geom->mtl->attrib.ot == 1) {
-                    geom->tristream = NuMemFileAddr(file);
-                    for (k = 0; k < geom->tristream->count; k++) {
-                        NUVUTRI *tri = &geom->tristream->tris[k];
-                        tri->dt.next = (sceDmaTag *)tri->pnts;
+                NuFileReadInt(file);
+                obj->geom = geom;
+                /* The mesh array is cleared again after the three header reads. */
+                memset(geom, 0, parts * sizeof(*geom));
+                for (j = 0; j < parts; j++, geom++) {
+                    if (j != parts - 1)
+                        geom->next = geom + 1;
+                    NuFileReadInt(file);
+                    pad = NuFileReadInt(file);
+                    geom->mtl = gscene->mtls[NuFileReadInt(file)];
+                    NuMemFileSeek(file, pad, NUFILE_SEEK_CURRENT);
+                    size = NuFileReadInt(file);
+                    if (size & NU_ALIGN_MASK)
+                        NuErrorProlog(SCENE_FILE, 2694)("invalid qwc");
+                    if (geom->mtl->attrib.ot == 1) {
+                        geom->tristream = NuMemFileAddr(file);
+                        for (k = 0; k < geom->tristream->count; k++)
+                            geom->tristream->tris[k].dt.next = (sceDmaTag *)geom->tristream->tris[k].pnts;
+                    } else {
+                        geom->dmastream = NuMemFileAddr(file);
+                        if ((unsigned int)geom->dmastream & (GSC_FILE_ALIGN - 1))
+                            NuDebugMsgProlog(SCENE_FILE, 2705)("Geom DMASTREAM not 128 byte aligned");
+                        base = tag = geom->dmastream;
+                        while (tag->id == GSC_DMA_NEXT) {
+                            tag->next = (sceDmaTag *)((int)tag->next + (int)base);
+                            tag = tag->next;
+                        }
                     }
-                } else {
-                    geom->dmastream = NuMemFileAddr(file);
-                    if ((unsigned int)geom->dmastream & (GSC_FILE_ALIGN - 1))
-                        NuDebugMsgProlog(SCENE_FILE, 2705)("Geom DMASTREAM not 128 byte aligned");
-                    tag = geom->dmastream;
-                    while (tag->id == GSC_DMA_NEXT) {
-                        tag->next = (sceDmaTag *)((char *)geom->dmastream + (int)tag->next);
-                        tag = tag->next;
-                    }
+                    NuMemFileSeek(file, size, NUFILE_SEEK_CURRENT);
                 }
-                NuMemFileSeek(file, size, NUFILE_SEEK_CURRENT);
+                obj->colourref_size = triangles;
+                break;
+            case NUGOBJ_FACEON:
+                parts = NuFileReadInt(file);
+                NuFileReadInt(file);
+                NuFileReadInt(file);
+                obj->origin = origin;
+                face = sceneAlloc(parts * sizeof(*face), 4);
+                memset(face, 0, parts * sizeof(*face));
+                obj->faceon_geom = face;
+                for (j = 0; j < parts; j++, face++) {
+                    if (j != parts - 1)
+                        face->next = face + 1;
+                    face->mtl = gscene->mtls[NuFileReadInt(file)];
+                    face->faceon_type = NuFileReadInt(file);
+                    face->faceon_radius = NuFileReadFloat(file);
+                    size = NuFileReadInt(file);
+                    face->dmastream = NuMemFileAddr(file);
+                    NuMemFileSeek(file, size, NUFILE_SEEK_CURRENT);
+                }
+                break;
+            default:
+                NuErrorProlog(SCENE_FILE, 2755)("Unknown geom type");
+                break;
             }
-            obj->colourref_size = triangles;
-            break;
-        case NUGOBJ_FACEON:
-            parts = NuFileReadInt(file);
+            NuFileRead(file, &obj->min, sizeof(NUVEC));
+            NuFileRead(file, &obj->max, sizeof(NUVEC));
             NuFileReadInt(file);
             NuFileReadInt(file);
-            obj->origin = origin;
-            face = sceneAlloc(parts * sizeof(*face), 4);
-            memset(face, 0, parts * sizeof(*face));
-            obj->faceon_geom = face;
-            for (j = 0; j < parts; j++, face++) {
-                if (j != parts - 1)
-                    face->next = face + 1;
-                face->mtl = gscene->mtls[NuFileReadInt(file)];
-                face->faceon_type = NuFileReadInt(file);
-                face->faceon_radius = NuFileReadFloat(file);
-                size = NuFileReadInt(file);
-                face->dmastream = NuMemFileAddr(file);
-                NuMemFileSeek(file, size, NUFILE_SEEK_CURRENT);
-            }
-            break;
-        default:
-            NuErrorProlog(SCENE_FILE, 2755)("Unknown geom type");
-            break;
+            obj->cntr.x = (obj->min.x + obj->max.x) * 0.5f;
+            obj->cntr.y = (obj->min.y + obj->max.y) * 0.5f;
+            obj->cntr.z = (obj->min.z + obj->max.z) * 0.5f;
+            obj->r2 = obj->min.x * obj->min.x + obj->min.y * obj->min.y + obj->min.z * obj->min.z;
+            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->min.y * obj->min.y + obj->min.z * obj->min.z);
+            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->max.y * obj->max.y + obj->min.z * obj->min.z);
+            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->max.y * obj->max.y + obj->min.z * obj->min.z);
+            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->min.y * obj->min.y + obj->max.z * obj->max.z);
+            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->min.y * obj->min.y + obj->max.z * obj->max.z);
+            obj->r2 = maxFloat(obj->r2, obj->min.x * obj->min.x + obj->max.y * obj->max.y + obj->max.z * obj->max.z);
+            obj->r2 = maxFloat(obj->r2, obj->max.x * obj->max.x + obj->max.y * obj->max.y + obj->max.z * obj->max.z);
+            obj->r = NuFsqrt(obj->r2);
+            obj->cntr_r2 = (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
+                         + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
+                         + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z);
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
+                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
+                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
+                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
+                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
+                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
+                                                + (obj->min.z - obj->cntr.z) * (obj->min.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
+                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
+                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
+                                                + (obj->min.y - obj->cntr.y) * (obj->min.y - obj->cntr.y)
+                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->min.x - obj->cntr.x) * (obj->min.x - obj->cntr.x)
+                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
+                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
+            obj->cntr_r2 = maxFloat(obj->cntr_r2, (obj->max.x - obj->cntr.x) * (obj->max.x - obj->cntr.x)
+                                                + (obj->max.y - obj->cntr.y) * (obj->max.y - obj->cntr.y)
+                                                + (obj->max.z - obj->cntr.z) * (obj->max.z - obj->cntr.z));
+            obj->cntr_r = NuFsqrt(obj->cntr_r2);
         }
-        NuFileRead(file, &obj->min, sizeof(NUVEC));
-        NuFileRead(file, &obj->max, sizeof(NUVEC));
-        NuFileReadInt(file);
-        NuFileReadInt(file);
-        obj->cntr.x = (obj->min.x + obj->max.x) * 0.5f;
-        obj->cntr.y = (obj->min.y + obj->max.y) * 0.5f;
-        obj->cntr.z = (obj->min.z + obj->max.z) * 0.5f;
-        obj->r2 = cornerRadius2(&obj->min, &obj->max);
-        obj->r = NuFsqrt(obj->r2);
-        lo.x = obj->min.x - obj->cntr.x;
-        lo.y = obj->min.y - obj->cntr.y;
-        lo.z = obj->min.z - obj->cntr.z;
-        hi.x = obj->max.x - obj->cntr.x;
-        hi.y = obj->max.y - obj->cntr.y;
-        hi.z = obj->max.z - obj->cntr.z;
-        obj->cntr_r2 = cornerRadius2(&lo, &hi);
-        obj->cntr_r = NuFsqrt(obj->cntr_r2);
         gscene->gobjs[i]->focolourref = NULL;
         gscene->gobjs[i]->colourref = NULL;
         if (colours == 1) {
@@ -1656,8 +1697,7 @@ static void ReadSpecialSet(NUFILE file)
 static void ReadSplineSet(NUFILE file)
 {
     int size, i, j;
-    VARIPTR src;
-    char *dst;
+    VARIPTR src, dst;
 
     gscene->numsplines = NuFileReadInt(file);
     size = NuFileReadInt(file);
@@ -1666,13 +1706,13 @@ static void ReadSplineSet(NUFILE file)
     NuFileRead(file, src.voidptr, size);
     for (i = 0; i < gscene->numsplines; i++) {
         gscene->splines[i].len = *src.u32++;
-        gscene->splines[i].name = &gscene->nametable[*src.u32++];
+        gscene->splines[i].name = (char *)(*src.u32++ + (unsigned int)gscene->nametable);
         gscene->splines[i].ptsize = splinePointSize(gscene->splines[i].name);
         gscene->splines[i].pts = sceneAlloc(gscene->splines[i].ptsize * gscene->splines[i].len, 4);
-        dst = gscene->splines[i].pts;
+        dst.voidptr = gscene->splines[i].pts;
         for (j = 0; j < gscene->splines[i].len; j++) {
-            *(NUVEC *)dst = *src.vec3++;
-            dst += gscene->splines[i].ptsize;
+            *dst.vec3 = *src.vec3++;
+            dst.u8 += gscene->splines[i].ptsize;
         }
     }
     if (buffer_tmpstart.voidptr)
@@ -2138,13 +2178,16 @@ void NuSplineGetRandomPoint(NUGSPLINE *spline, NUVEC *point)
 /* Apply a sequence of visibility and transform attributes to a special. */
 void NuSpecialSetAttr(NUHSPECIAL *handle, NUSPECIALATTR attr, ...)
 {
-    NUSPECIAL *special = handle->special;
-    NUMTX *m = special->flags.ext ? &special->mtx : &special->instance->mtx;
+    NUSPECIAL *special;
+    NUMTX *m;
     NUVEC *pos;
+    NUVEC saved;
     va_list args;
     int done = 0;
 
     va_start(args, attr);
+    special = handle->special;
+    m = special->flags.ext ? &special->mtx : &special->instance->mtx;
     do {
         switch (attr) {
         case NUSP_VISIBLE:
@@ -2180,7 +2223,9 @@ void NuSpecialSetAttr(NUHSPECIAL *handle, NUSPECIALATTR attr, ...)
             NuMtxTranslate(m, NEXT_ARG(args, NUVEC *));
             break;
         case NUSP_LPOS:
-            m->_30 = m->_31 = m->_32 = 0.0f;
+            m->_30 = 0.0f;
+            m->_31 = 0.0f;
+            m->_32 = 0.0f;
             NuMtxPreTranslate(m, NEXT_ARG(args, NUVEC *));
             break;
         case NUSP_LPOSR:
@@ -2197,14 +2242,33 @@ void NuSpecialSetAttr(NUHSPECIAL *handle, NUSPECIALATTR attr, ...)
             m->_21 = special->mtx._21;
             m->_22 = special->mtx._22;
             break;
+        /* The original stores the translation into saved again instead of restoring m. */
         case NUSP_ROTX:
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             NuMtxSetRotationX(m, NEXT_ARG(args, int));
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             break;
         case NUSP_ROTY:
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             NuMtxSetRotationY(m, NEXT_ARG(args, int));
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             break;
         case NUSP_ROTZ:
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             NuMtxSetRotationZ(m, NEXT_ARG(args, int));
+            saved.x = m->_30;
+            saved.y = m->_31;
+            saved.z = m->_32;
             break;
         case NUSP_ROTXR:
             NuMtxRotateX(m, NEXT_ARG(args, int));
@@ -2235,8 +2299,7 @@ void NuSpecialSetAttr(NUHSPECIAL *handle, NUSPECIALATTR attr, ...)
             done = 1;
             break;
         }
-        if (!done)
-            attr = NEXT_ARG(args, NUSPECIALATTR);
+        attr = NEXT_ARG(args, NUSPECIALATTR);
     } while (!done);
     va_end(args);
 }

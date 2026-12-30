@@ -66,123 +66,119 @@ int NuPPLoadBuffer(NUFILE file, void *buffer, int size)
     return bytes;
 }
 
-/* The low sentinel bit signals when to fetch another control byte. */
-static inline unsigned int NextBit(unsigned int *bits, unsigned char **src)
-{
-    unsigned int carry;
-
-    *bits <<= 1;
-    carry = (*bits >> 8) & 1;
-    *bits &= 0xff;
-    if (!*bits) {
-        *bits = (*(*src)++ << 1) + carry;
-        carry = (*bits >> 8) & 1;
+/* Shift one bit from the control byte, refilling when the sentinel shifts out. */
+#define RNC_NEXT_BIT(bits, carry, src)          \
+    {                                           \
+        (bits) <<= 1;                           \
+        (carry) = ((bits) >> 8) & 1;            \
+        (bits) &= 0xff;                         \
+        if (!(bits)) {                          \
+            (bits) = (*(src)++ << 1) + (carry); \
+            (carry) = ((bits) >> 8) & 1;        \
+        }                                       \
     }
-    return carry;
-}
 
 #define RNC_LITERAL_RUN 9
-#define RNC_RUN_BITS 4
-#define RNC_MIN_GROUPS 3
 #define RNC_EXTENDED_LENGTH 8
 #define RNC_SHORT_MATCH 2
+#define RNC_OVERLAP_WORDS 64
 
-/* Decode method 2 literal runs and overlapping back-references.
- * The original also saves the expanded size on the stack and finishes
- * with a copy whose count stays zero. Neither affects the output. */
+/* Unpack an RNC method 2 stream into dst (translated from 68000 ProPack,
+ * retaining its overlap save stack and tail-restore epilogue; stack layout guess). */
 void NuPPUnpack(unsigned char *src, unsigned char *dst)
 {
-    unsigned int bits, offset;
+    struct {
+        unsigned short saved[RNC_OVERLAP_WORDS];
+        unsigned int unpacked_len;
+    } stack;
+    unsigned short *sp;
+    unsigned int bits, carry, offset, length;
     unsigned char *copy;
-    int length, pairs;
 
-    src += RNC_HEADER_SIZE;
+    src += RNC_TAG_SIZE;
+    stack.unpacked_len = (src[0] << 24) | (src[1] << 16) | (src[2] << 8) | src[3];
+    sp = &stack.saved[RNC_OVERLAP_WORDS];
+    src += RNC_HEADER_SIZE - RNC_TAG_SIZE;
+    *--sp = 0;
+
     bits = (*src++ << 1) + 1;
-    bits <<= 1; /* The first token starts after two flag bits. */
-    for (;;) {
-        /* A zero bit always denotes a literal. The sentinel is one, so
-         * the byte only needs refilling at the end of a literal run. */
-        bits <<= 1;
-        while (!((bits >> 8) & 1)) {
-            *dst++ = *src++;
-            bits <<= 1;
-        }
-        bits &= 0xff;
-        if (!bits) {
-            bits = (*src++ << 1) + 1;
-            if (!((bits >> 8) & 1)) {
-                *dst++ = *src++;
-                continue;
-            }
-        }
+    /* Skip the second header flag bit and shift the first token bit into bit 8. */
+    bits <<= 2;
+    goto next_token;
 
-        length = RNC_SHORT_MATCH;
-        offset = 0;
-        if (!NextBit(&bits, &src)) {
-            length = (length << 1) + NextBit(&bits, &src);
-            if (NextBit(&bits, &src)) {
-                length--;
-                length = (length << 1) + NextBit(&bits, &src);
-                if (length == RNC_LITERAL_RUN) {
-                    int count = RNC_RUN_BITS;
-                    do {
-                        offset = (offset << 1) + NextBit(&bits, &src);
-                    } while (--count);
-                    count = offset + RNC_MIN_GROUPS;
-                    do {
-                        unsigned char first = src[0], second = src[1];
-                        dst[0] = first;
-                        dst[1] = second;
-                        first = src[2];
-                        second = src[3];
-                        dst[2] = first;
-                        dst[3] = second;
-                        src += 4;
-                        dst += 4;
-                    } while (--count);
-                    continue;
-                }
-            }
-        } else if (NextBit(&bits, &src)) {
-            length = 3;
-            if (NextBit(&bits, &src)) {
-                length = *src++;
-                /* A zero extension ends a chunk. The next bit selects another. */
-                if (!length) {
-                    if (NextBit(&bits, &src))
-                        continue;
-                    break;
-                }
-                length += RNC_EXTENDED_LENGTH;
-            }
-        }
+raw_copy:
+    {
+        int count = 3;
+        int groups;
 
-        /* Only a two-byte match omits the high distance bits. */
-        if (length != RNC_SHORT_MATCH && NextBit(&bits, &src)) {
-            offset = NextBit(&bits, &src);
-            if (NextBit(&bits, &src)) {
-                offset = (offset << 1) + NextBit(&bits, &src);
-                offset |= 4;
-                if (!NextBit(&bits, &src))
-                    offset = (offset << 1) + NextBit(&bits, &src);
-            } else if (!offset) {
-                offset = 1;
-                offset = (offset << 1) + NextBit(&bits, &src);
-            }
-            offset <<= 8;
-        }
-        offset |= *src++;
-        copy = dst - offset - 1;
-        if (length & 1)
-            *dst++ = *copy++;
-        pairs = length >> 1;
+        do {
+            RNC_NEXT_BIT(bits, carry, src);
+            offset = (offset << 1) + carry;
+        } while (--count >= 0);
+
+        groups = offset + 2;
+        do {
+            unsigned char first = src[0], second = src[1];
+            dst[0] = first;
+            dst[1] = second;
+            first = src[2];
+            second = src[3];
+            dst[2] = first;
+            dst[3] = second;
+            src += 4;
+            dst += 4;
+        } while (--groups >= 0);
+    }
+    bits <<= 1;
+    goto next_token;
+
+big_length:
+    RNC_NEXT_BIT(bits, carry, src);
+    length = (length << 1) + carry;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (!carry)
+        goto get_offset;
+    length--;
+    RNC_NEXT_BIT(bits, carry, src);
+    length = (length << 1) + carry;
+    if (length == RNC_LITERAL_RUN)
+        goto raw_copy;
+
+get_offset:
+    RNC_NEXT_BIT(bits, carry, src);
+    if (!carry)
+        goto copy_match;
+    RNC_NEXT_BIT(bits, carry, src);
+    offset = (offset << 1) + carry;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (carry)
+        goto long_offset;
+    if (!offset) {
+        offset = 1;
+    extra_offset_bit:
+        RNC_NEXT_BIT(bits, carry, src);
+        offset = (offset << 1) + carry;
+    }
+swap_offset:
+    offset = ((offset << 8) & 0xff00) | (offset >> 8);
+
+copy_match:
+    offset = (offset & 0xff00) | *src++;
+    carry = length & 1;
+    length >>= 1;
+    copy = dst - offset - 1;
+    if (carry)
+        *dst++ = *copy++;
+    {
+        int pairs = length - 1;
+
         if (!offset) {
             unsigned char value = *copy;
             do {
                 dst[0] = value;
                 dst[1] = value;
                 dst += 2;
-            } while (--pairs);
+            } while (--pairs >= 0);
         } else {
             do {
                 unsigned char first = copy[0], second = copy[1];
@@ -190,7 +186,77 @@ void NuPPUnpack(unsigned char *src, unsigned char *dst)
                 dst[1] = second;
                 copy += 2;
                 dst += 2;
-            } while (--pairs);
+            } while (--pairs >= 0);
+        }
+    }
+    bits <<= 1;
+    goto next_token;
+
+refill_literal:
+    bits = (*src++ << 1) + carry;
+    carry = (bits >> 8) & 1;
+    if (carry)
+        goto decode_match;
+
+copy_literal:
+    *dst++ = *src++;
+    bits <<= 1;
+
+next_token:
+    carry = (bits >> 8) & 1;
+    if (!carry) {
+        *dst++ = *src++;
+        bits <<= 1;
+        carry = (bits >> 8) & 1;
+        if (!carry)
+            goto copy_literal;
+    }
+    bits &= 0xff;
+    if (!bits)
+        goto refill_literal;
+
+decode_match:
+    length = RNC_SHORT_MATCH;
+    offset = 0;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (!carry)
+        goto big_length;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (!carry)
+        goto copy_match;
+    length = 3;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (!carry)
+        goto get_offset;
+    length = *src++;
+    if (length == 0) {
+        RNC_NEXT_BIT(bits, carry, src);
+        goto check_chunk;
+    }
+    length += RNC_EXTENDED_LENGTH;
+    goto get_offset;
+
+long_offset:
+    RNC_NEXT_BIT(bits, carry, src);
+    offset = (offset << 1) + carry;
+    offset |= 4;
+    RNC_NEXT_BIT(bits, carry, src);
+    if (carry)
+        goto swap_offset;
+    goto extra_offset_bit;
+
+check_chunk:
+    if (carry) {
+        bits <<= 1;
+        goto next_token;
+    }
+
+    {
+        unsigned int count = *sp++;
+        if (count != 0) {
+            do {
+                *dst++ = *sp++;
+            } while (--count != 0);
         }
     }
 }

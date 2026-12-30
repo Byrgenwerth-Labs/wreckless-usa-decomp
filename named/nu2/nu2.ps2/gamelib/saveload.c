@@ -1,111 +1,44 @@
 #include "nu2.h"
 
-sceMcIconSys mciconsys;
-char saveload_prodcode[64];
-char saveload_directory[64];
-int iconsize;
-void *iconbuff;
-saveload_status_enum saveload_status;
-int saveload_error;
-int saveload_cardtype;
-int saveload_freespace;
-int saveload_cardformatted;
-int saveload_cardchanged;
-int saveload_savepresent;
-char fname[32];
-char dname[36];
-int saveload_slotid;
-void *saveload_data;
-int saveload_datasize;
-char saveload_slotname[32];
-int saveload_handle;
+/* Memory card icon defaults used until saveloadInit sets the title and file names. */
+static sceMcIconSys mciconsys = {
+    "PS2D", 0, 32, 0, 64,
+    { { 64, 64, 0, 0 }, { 64, 64, 0, 0 }, { 64, 0, 0, 0 }, { 64, 0, 0, 0 } },
+    { { 1.0f, 0.0f, 0.0f, 0.0f }, { 0.0f, 1.0f, 0.0f, 0.0f }, { 0.0f, 0.0f, 1.0f, 0.0f } },
+    { { 0 } }, { 0.5f, 0.5f, 0.5f, 0.0f },
+    "", "null.ico", "null.ico", "null.ico"
+};
+char saveload_prodcode[64] = "BIGGUN-00001";
+char saveload_directory[64] = "/BIGGUN-00001";
+static int iconsize = 0;
+void *iconbuff = NULL;
+saveload_status_enum saveload_status = SAVELOAD_STATUS_NONE;
+int saveload_error = 0;
+int saveload_cardtype = -1;
+int saveload_freespace = -1;
+int saveload_cardformatted = -1;
+int saveload_cardchanged = 0;
+int saveload_savepresent = 0;
+char fname[32] = "";
+char dname[32] = "";
+int saveload_slotid = 0;
+void *saveload_data = NULL;
+int saveload_datasize = 0;
+char saveload_slotname[32] = "";
+int saveload_handle = 0;
 
-sceMcTblGetDir mcdir[18];
-int mctype;
-int mcfree;
-int mcformat;
-int mcresult;
+static sceMcTblGetDir mcdir[18] __attribute__((aligned(64)));
+static int mctype;
+static int mcfree;
+static int mcformat;
+static int mcresult;
 
-/*
- * These six small functions precede saveloadGetDirectory so EE GCC 2.9 (-O3)
- * inlines saveloadCheckCardPresent into saveloadGetDirectory and defers all
- * six after saveloadASCallEachFrame, matching the binary's address order.
- */
-
-/* Loads a memory card icon file into the caller-supplied buffer and records its size and pointer. */
-int saveloadLoadIcon(char *filename, void *buffer)
-{
-    iconsize = NuFileSize(filename);
-    iconbuff = buffer;
-    NuFileLoadBuffer(filename, buffer, iconsize);
-    return iconsize;
-}
-
-/* Synchronously checks whether a memory card is inserted in port 0, slot 0. */
-int saveloadCheckCardPresent(void)
+/* Poll port zero for an inserted memory card. */
+static inline int check_card_present(void)
 {
     sceMcGetInfo(0, 0, NULL, NULL, NULL);
     sceMcSync(0, NULL, &mcresult);
     return mcresult > -10;
-}
-
-/* Synchronously checks whether the inserted memory card is a PS2 memory card. */
-int saveloadCheckCardType(void)
-{
-    sceMcGetInfo(0, 0, &mctype, NULL, NULL);
-    sceMcSync(0, NULL, &mcresult);
-    if (mcresult > -10 && mctype == 2) {
-        return 1;
-    }
-    return 0;
-}
-
-/* Synchronously checks whether a formatted PS2 memory card is present. */
-int saveloadCheckCardFormatted(void)
-{
-    sceMcGetInfo(0, 0, &mctype, NULL, &mcformat);
-    sceMcSync(0, NULL, &mcresult);
-    if (mcresult < -9) {
-        return 0;
-    }
-    if (mctype != 2) {
-        return 0;
-    }
-    if (mcformat != 1) {
-        return 0;
-    }
-    return 1;
-}
-
-/* Synchronously checks free space in KB on a formatted PS2 card, or returns free KB if size <= 0. */
-int saveloadCheckCardFreeSpace(int size)
-{
-    sceMcGetInfo(0, 0, &mctype, &mcfree, &mcformat);
-    sceMcSync(0, NULL, &mcresult);
-    if (mcresult < -9) {
-        return 0;
-    }
-    if (mctype != 2) {
-        return 0;
-    }
-    if (mcformat != 1) {
-        return 0;
-    }
-    if (size <= 0) {
-        return mcfree;
-    }
-    if (mcfree >= size) {
-        return 1;
-    }
-    return 0;
-}
-
-/* Synchronously formats the memory card in port 0, slot 0 and returns 1 on success. */
-int saveloadFormatCard(void)
-{
-    sceMcFormat(0, 0);
-    sceMcSync(0, NULL, &mcresult);
-    return mcresult == 0;
 }
 
 /* Finds the game's save directory on the memory card and returns its entry count, 0 if absent, or -1 on error. */
@@ -113,7 +46,7 @@ int saveloadGetDirectory(void)
 {
     char search[32];
 
-    if (!saveloadCheckCardPresent()) {
+    if (!check_card_present()) {
         return -1;
     }
 
@@ -407,12 +340,12 @@ void saveloadASCallEachFrame(void)
             saveload_status = SAVELOAD_STATUS_FULLCHECK;
             saveload_cardchanged = 1;
         } else {
-            saveload_cardchanged = 1;
             saveload_cardtype = -1;
             saveload_freespace = -1;
             saveload_cardformatted = -1;
             saveload_savepresent = 0;
             saveload_status = SAVELOAD_STATUS_READY;
+            saveload_cardchanged = 1;
         }
         break;
 
@@ -733,6 +666,80 @@ void saveloadASCallEachFrame(void)
         }
         break;
     }
+}
+
+/* Loads a memory card icon file into the caller-supplied buffer and records its size and pointer. */
+int saveloadLoadIcon(char *filename, void *buffer)
+{
+    iconsize = NuFileSize(filename);
+    iconbuff = buffer;
+    NuFileLoadBuffer(filename, buffer, iconsize);
+    return iconsize;
+}
+
+/* Synchronously checks whether a memory card is inserted in port 0, slot 0. */
+int saveloadCheckCardPresent(void)
+{
+    return check_card_present();
+}
+
+/* Synchronously checks whether the inserted memory card is a PS2 memory card. */
+int saveloadCheckCardType(void)
+{
+    sceMcGetInfo(0, 0, &mctype, NULL, NULL);
+    sceMcSync(0, NULL, &mcresult);
+    if (mcresult > -10 && mctype == 2) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Synchronously checks whether a formatted PS2 memory card is present. */
+int saveloadCheckCardFormatted(void)
+{
+    sceMcGetInfo(0, 0, &mctype, NULL, &mcformat);
+    sceMcSync(0, NULL, &mcresult);
+    if (mcresult < -9) {
+        return 0;
+    }
+    if (mctype != 2) {
+        return 0;
+    }
+    if (mcformat != 1) {
+        return 0;
+    }
+    return 1;
+}
+
+/* Synchronously checks free space in KB on a formatted PS2 card, or returns free KB if size <= 0. */
+int saveloadCheckCardFreeSpace(int size)
+{
+    sceMcGetInfo(0, 0, &mctype, &mcfree, &mcformat);
+    sceMcSync(0, NULL, &mcresult);
+    if (mcresult < -9) {
+        return 0;
+    }
+    if (mctype != 2) {
+        return 0;
+    }
+    if (mcformat != 1) {
+        return 0;
+    }
+    if (size <= 0) {
+        return mcfree;
+    }
+    if (mcfree >= size) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Synchronously formats the memory card in port 0, slot 0 and returns 1 on success. */
+int saveloadFormatCard(void)
+{
+    sceMcFormat(0, 0);
+    sceMcSync(0, NULL, &mcresult);
+    return mcresult == 0;
 }
 
 /* Synchronously unformats the memory card in port 0, slot 0 and returns 1 on success. */

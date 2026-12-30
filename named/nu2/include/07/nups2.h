@@ -17,9 +17,13 @@ void GS_DmaWrite(sceDmaTag *list, int wait);
 int GS_DmaGetStatus(void);
 int VU1_DmaGetStatus(void);
 int VU0_DmaGetStatus(void);
-extern int gs_dma_status, vu1_dma_status, wait_until_finished;
+extern volatile int gs_dma_status, vu1_dma_status;
+extern int wait_until_finished;
+extern VARIPTR vu1_last_write, vu1_prev_write;
+extern VARIPTR gs_last_write, gs_prev_write;
 extern sceDmaTag *termaddr, *gs_termaddr;
-extern sceDmaTag *vu1_last_write, *vu1_prev_write, *gs_last_write, *gs_prev_write;
+/* The EE DMA controller reads and changes these registers asynchronously. */
+#define DMA_REG(addr) (*(volatile u_int *)(addr))
 #define DMA_BUSY 0x100
 #define DMA_CHAIN 4
 #define DMA_SEND 1
@@ -39,14 +43,8 @@ extern sceDmaTag *vu1_last_write, *vu1_prev_write, *gs_last_write, *gs_prev_writ
 #define D_TADR(base) ((base) + 0x30)
 #define D_SADR(base) ((base) + 0x80)
 
-/* EE special-register accesses. The original forms the complete address in a
- * register before the lw/sw, including for addresses with bit 15 set. */
-#define READ_REG(addr) ({ int data; \
-    asm("lw %0,0(%1)" : "=&r"(data) : "r"(addr), "m"(*(int *)(addr)) : "memory"); data; })
-#define WRITE_REG(addr,val) asm("sw %z0,0(%1)" : : "rJ"(val), "r"(addr) : "memory")
-/* EE special-register store for timer registers, allowing non-memory loads to schedule across it. */
-#define WRITE_TIMER_REG(addr,val) \
-    asm("sw %z1,0(%2)" : "=m"(*(int *)(addr)) : "rJ"(val), "r"(addr) : "memory")
+/* Count and mode registers are memory mapped on the EE. */
+#define EE_REG(addr) (*(volatile int *)(addr))
 #define D_IRQ_VIF0 1
 #define D_IRQ_VIF1 2
 #define D_IRQ_GIF 4
@@ -64,6 +62,12 @@ enum { GIF_PACKED, GIF_REGLIST, GIF_IMAGE };
 #define GIF_TAG(n,eop,pre,prim,fmt,nreg) ( ((u_long)(n) & GIF_NLOOP) | \
     (((u_long)(eop) & 1) << 15) | (((u_long)(pre) & 1) << 46) | \
     (((u_long)(prim) & 0x7ff) << 47) | (((u_long)(fmt) & 3) << 58) | ((u_long)(nreg) << 60) )
+/* Our name for a 128-bit GIF tag accessed as 64-bit or 32-bit words. */
+typedef union {
+    sceGifTag giftag;
+    u_long qw[2];
+    u_int w[4];
+} __attribute__((aligned(16))) NuGifTag;
 /* Our name for the tag visitor. */
 typedef u_int *NuTagVisitor(sceDmaTag *tag, char *indent);
 void TagWalk(sceDmaTag *tag, NuTagVisitor *visit);

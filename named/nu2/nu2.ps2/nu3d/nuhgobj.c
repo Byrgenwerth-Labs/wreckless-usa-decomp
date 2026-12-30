@@ -244,7 +244,7 @@ static void ReadNuIFFHGobj(NUFILE file, NUHGOBJ *obj)
 {
     NUSCENE scene;
     NUGSCENE gscene;
-    int tag, i;
+    int tag;
 
     memset(&scene, 0, sizeof(scene));
     memset(&gscene, 0, sizeof(gscene));
@@ -262,8 +262,9 @@ static void ReadNuIFFHGobj(NUFILE file, NUHGOBJ *obj)
             ReadNuIFFTextureSet(file, &scene);
             obj->numtid = scene.numtids;
             obj->tids = NuMemAllocFn(scene.numtids * sizeof(int), HGO_FILE, 532);
-            for (i = 0; i < scene.numtids; i++)
-                obj->tids[i] = scene.tids[i];
+            /* Reuse the block local as the copy index, matching the original's $a1 allocation. */
+            for (tag = 0; tag < scene.numtids; tag++)
+                obj->tids[tag] = scene.tids[tag];
             break;
         case NU_MATERIALS:
             ReadNuIFFMaterialSet(file, &scene);
@@ -466,44 +467,46 @@ char *NuGHGWriteGobj(char *base, char *ptr, NUHGOBJ *owner, NUGOBJ *obj, NUGOBJ 
     NuGHGObject *previous = NULL, *out;
     NuGHGPart *last, *part;
     NUGEOM *geom;
+    VARIPTR cur;
 
+    cur.voidptr = ptr;
     *first = NULL;
     while (obj) {
-        ALIGN_PTR(ptr, 4);
-        out = (NuGHGObject *)ptr;
+        cur.intaddr = NU_ALIGN(cur.intaddr, 4);
+        out = cur.voidptr;
         if (previous)
-            previous->next_gobj = (char *)out - base;
+            previous->next_gobj = (char *)cur.voidptr - base;
         else
-            *first = GHG_OFFSET(out, base);
-        ptr += sizeof(*out);
+            *first = GHG_OFFSET(cur.voidptr, base);
+        cur.u8 = (unsigned char *)(out + 1);
         *out = *(NuGHGObject *)obj;
         out->faceon_geom = 0;
         last = NULL;
         for (geom = obj->geom; geom; geom = geom->next) {
-            ALIGN_PTR(ptr, 4);
-            part = (NuGHGPart *)ptr;
+            cur.intaddr = NU_ALIGN(cur.intaddr, 4);
+            part = cur.voidptr;
             if (last)
-                last->next = (char *)part - base;
+                last->next = (char *)cur.voidptr - base;
             else
-                out->geom = (char *)part - base;
-            ptr += sizeof(*part);
+                out->geom = (char *)cur.voidptr - base;
+            cur.u8 = (unsigned char *)(part + 1);
             part->next = 0;
             part->material = geom->mtl_id;
             if (geom->dmastream) {
-                ALIGN_PTR(ptr, 16);
-                part->dmastream = ptr - base;
-                memcpy(ptr, geom->dmastream, geom->dma_len);
-                ptr += geom->dma_len;
+                cur.intaddr = NU_ALIGN16(cur.intaddr);
+                part->dmastream = (char *)cur.voidptr - base;
+                memcpy(cur.voidptr, geom->dmastream, geom->dma_len);
+                cur.u8 += geom->dma_len;
             } else {
                 part->dmastream = 0;
             }
             if (geom->skindma) {
-                ALIGN_PTR(ptr, 16);
-                part->skindma = ptr - base;
+                cur.intaddr = NU_ALIGN16(cur.intaddr);
+                part->skindma = (char *)cur.voidptr - base;
                 NuCvtSknInstUnFix(geom->skindma);
-                memcpy(ptr, geom->skindma, geom->dma_len);
+                memcpy(cur.voidptr, geom->skindma, geom->dma_len);
                 NuCvtSknInstFix(geom->skindma);
-                ptr += geom->dma_len;
+                cur.u8 += geom->dma_len;
             } else {
                 part->skindma = 0;
             }
@@ -512,14 +515,14 @@ char *NuGHGWriteGobj(char *base, char *ptr, NUHGOBJ *owner, NUGOBJ *obj, NUGOBJ 
         previous = out;
         obj = obj->next_gobj;
     }
-    return ptr;
+    return cur.voidptr;
 }
 
 /* Pack a hierarchical object and its native resources into one offset-based file. */
 void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
 {
-    char *base = NuMemAllocFn(capacity, HGO_FILE, 1115);
-    char *ptr;
+    char *ptr = NuMemAllocFn(capacity, HGO_FILE, 1115);
+    char *base;
     NuGHGHeader *header;
     int *offsets;
     int i, j, k, size;
@@ -530,7 +533,7 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
     NUGOBJ **list;
     NUCOLLISIONDATA *collision;
     NUCOLLISIONHDR *items;
-    NUTEXANIM *anim;
+    NUTEXANIMF *anim;
     short *tids;
     NUSHADOWDATA *shadow, *packed;
     NUELLIPSOID *ellipsoids;
@@ -541,17 +544,18 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
     int normalCount, vertexCount, normals, vertices;
     NUFILE file;
 
-    if (!base)
+    if (!ptr)
         return;
-    header = (NuGHGHeader *)base;
-    memset(base, 0, capacity);
+    base = ptr;
+    header = (NuGHGHeader *)ptr;
+    memset(ptr, 0, capacity);
     header->version = ghg_version;
     header->tbrdist = obj->tbrdist;
-    ptr = base + sizeof(*header);
+    ptr += sizeof(*header);
     ALIGN_PTR(ptr, 4);
     header->numtid = obj->numtid;
-    if (obj->numtid) {
-        offsets = (int *)ptr;
+    offsets = (int *)ptr;
+    if (header->numtid) {
         header->textures = ptr - base;
         ptr += obj->numtid * sizeof(int);
         for (i = 0; i < obj->numtid; i++) {
@@ -569,8 +573,8 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
     ptr += obj->nummtl * sizeof(int);
     for (i = 0; i < obj->nummtl; i++) {
         ALIGN_PTR(ptr, 16);
-        offsets[i] = ptr - base;
         mtl = (NUMTL *)ptr;
+        offsets[i] = (char *)mtl - base;
         *mtl = *obj->mtls[i];
         memset(mtl->sbdata, 0, sizeof(mtl->sbdata));
         mtl->snext = NULL;
@@ -696,7 +700,7 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
         ALIGN_PTR(ptr, 4);
         header->collision_data = ptr - base;
         collision = (NUCOLLISIONDATA *)ptr;
-        *collision = *obj->collision_data;
+        memcpy(ptr, obj->collision_data, sizeof(*collision));
         ptr += sizeof(*collision);
         collision->hdrs = GHG_OFFSET(ptr, base);
         items = (NUCOLLISIONHDR *)ptr;
@@ -706,7 +710,7 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
         for (i = 0; i < obj->collision_data->nitems; i++) {
             items[i].data = GHG_OFFSET(ptr, base);
             if (obj->collision_data->hdrs[i].type == NUCOLLISIONSPHERETYPE) {
-                *(NUCOLLISIONSPHERE *)ptr = *(NUCOLLISIONSPHERE *)obj->collision_data->hdrs[i].data;
+                memcpy(ptr, obj->collision_data->hdrs[i].data, sizeof(NUCOLLISIONSPHERE));
                 ptr += sizeof(NUCOLLISIONSPHERE);
             }
         }
@@ -716,19 +720,19 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
     if (obj->numtexanims) {
         ALIGN_PTR(ptr, 16);
         header->texanims = ptr - base;
-        anim = (NUTEXANIM *)ptr;
+        anim = (NUTEXANIMF *)ptr;
         tids = (short *)(anim + obj->numtexanims);
         for (i = 0; i < obj->numtexanims; i++, anim++) {
-            *anim = obj->texanims[i];
+            memcpy(anim, &obj->texanims[i], sizeof(NUTEXANIM));
             for (j = 0; j < obj->nummtl; j++) {
-                if (anim->mtl == obj->mtls[j]) {
-                    anim->mtl = (NUMTL *)j;
+                if ((NUMTL *)anim->mtl == obj->mtls[j]) {
+                    anim->mtl = j;
                     break;
                 }
             }
-            anim->scriptname = (char *)(anim->scriptname - obj->string_table + header->string_table);
-            anim->ntaname = (char *)(anim->ntaname - obj->string_table + header->string_table);
-            anim->tids = GHG_OFFSET(tids, base);
+            anim->scriptname = (char *)anim->scriptname - obj->string_table + header->string_table;
+            anim->ntaname = (char *)anim->ntaname - obj->string_table + header->string_table;
+            anim->tids = (char *)tids - base;
             tids += anim->numtids;
         }
         ptr += obj->numtexanims * sizeof(NUTEXANIM);
@@ -754,12 +758,14 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
             ellipsoidCount += shadow->nellipsoids;
             cylinderCount += shadow->ncylinders;
             meshCount += shadow->nshadow_meshes;
-            for (i = 0; i < shadow->nshadow_meshes; i++) {
-                mesh = &shadow->shadow_meshes[i];
-                normals = ((NUIVEC4 *)mesh->verts)->w;
-                normalCount += normals;
-                for (j = 0; j < normals; j++)
-                    vertexCount += ((NUIVEC4 *)mesh->normals)[j].w;
+            if (shadow->nshadow_meshes) {
+                for (i = 0; i < shadow->nshadow_meshes; i++) {
+                    meshes = &shadow->shadow_meshes[i];
+                    normals = ((NUIVEC4 *)meshes->verts)->w;
+                    normalCount += normals;
+                    for (j = 0; j < normals; j++)
+                        vertexCount += ((NUIVEC4 *)meshes->normals)[j].w;
+                }
             }
         }
         ALIGN_PTR(ptr, 16);
@@ -806,11 +812,11 @@ void NuGHGWrite(NUHGOBJ *obj, char *name, int capacity)
                 meshes += shadow->nshadow_meshes;
                 mesh = shadow->shadow_meshes;
                 for (i = 0; i < shadow->nshadow_meshes; i++, mesh++, dst++) {
-                    dst->normals = GHG_OFFSET(vectors, base);
                     normals = ((NUIVEC4 *)mesh->verts)->w;
+                    vertices = 0;
+                    dst->normals = GHG_OFFSET(vectors, base);
                     memcpy(vectors, mesh->normals, normals * sizeof(*vectors));
                     vectors += normals;
-                    vertices = 0;
                     for (j = 0; j < normals; j++)
                         vertices += ((NUIVEC4 *)mesh->normals)[j].w;
                     dst->verts = GHG_OFFSET(vectors, base);

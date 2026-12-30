@@ -455,7 +455,7 @@ void NuCameraGetClipMtx(NUMTX *d, NUMTX *m);
 void NuCameraRayCast(NUVEC *ray, float sx, float sy);
 NUFRUSTRUM *NuFrustrumAllocate(int nplanes);
 void NuFrustrumEnd(void);
-int NuPortalWhichRoom(NUGSCENE *scene, NUVEC *pos);
+short NuPortalWhichRoom(NUGSCENE *scene, NUVEC *pos);
 int NuPortalVisibility(NUGSCENE *scene);
 void NuPortalInit(void);
 int NuPortalClipTest(NUGSCENE *scene, NUVEC *pos, short roomid, float radius);

@@ -123,8 +123,8 @@ extern int nutex_use_path3, nurndr_half_offset;
 extern NUFNT *system_font;
 extern int NuFntHeight, NuFntBase;
 void NuFntSet(NUFNT *font);
-void NuFntPrintEx(int x, int y, int align, char *format, ...);
-void NuRndrQuad2d(NUVTX_TLTC1 *vertices, NUMTL *material);
+int NuFntPrintEx(int x, int y, int align, char *format, ...);
+int NuRndrQuad2d(NUVTX_TLTC1 *vertices, NUMTL *material);
 /* Our names for the standard bitmap, AVI and index records. */
 typedef struct {
     unsigned short pad;

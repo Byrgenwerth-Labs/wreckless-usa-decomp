@@ -59,34 +59,30 @@ void EventHandler(int event, int size, NuTTYChannel *channel)
 /* Send formatted text to a host terminal, falling back to the console on channel zero. */
 void ttyPrintf(int channel, char *format, ...)
 {
-    NuTTYChannel *tty;
     NuTTYHeader *header;
     char *text;
     va_list args;
 
-    if ((unsigned int)channel >= NU_TTY_CHANNELS)
+    if (channel < 0 || channel >= NU_TTY_CHANNELS)
         channel = 0;
-    tty = &opt[channel];
-    tty->data = (unsigned char *)((unsigned int)opt[channel].send | NU_UNCACHED);
-    text = (char *)tty->data + sizeof(NuTTYHeader);
+    opt[channel].data = (unsigned char *)((unsigned int)opt[channel].send | NU_UNCACHED);
+    text = (char *)opt[channel].data + sizeof(NuTTYHeader);
     va_start(args, format);
     vsprintf(text, format, args);
     va_end(args);
-    tty->remaining = strlen(text) + sizeof(NuTTYHeader) + 1;
-    header = (NuTTYHeader *)tty->data;
-    header->length = tty->remaining;
+    opt[channel].remaining = strlen(text) + sizeof(NuTTYHeader) + 1;
+    header = (NuTTYHeader *)opt[channel].data;
+    header->length = opt[channel].remaining;
     header->reserved = 0;
     header->protocol = NU_TTY_PROTOCOL + channel;
     header->source = TTY_EE;
     header->destination = TTY_HOST;
     header->flags = 0;
-    if (tty->socket < 0) {
+    if (opt[channel].socket < 0) {
         if (channel == 0)
             scePrintf(text);
-    } else if (sceDeci2ReqSend(tty->socket, TTY_HOST) >= 0) {
-        /* The callback sets remaining to TTY_IDLE. This build hoists the
-         * read out of the loop, so an asynchronous send can stall here. */
-        while (tty->remaining >= 0)
+    } else if (sceDeci2ReqSend(opt[channel].socket, TTY_HOST) >= 0) {
+        while (opt[channel].remaining >= 0)
             ;
     }
 }

@@ -103,8 +103,8 @@ void viBufBeginPut(ViBuf *f, u_char **ptr0, int *len0, u_char **ptr1, int *len1)
 
     used = f->dmaN + 2;
     fs = (f->dmaStart + f->dmaN) * VIBUF_ELM_SIZE + f->readBytes;
-    es = fs % f->buffSize;
     en = (f->n - used) * VIBUF_ELM_SIZE - f->readBytes;
+    es = fs % f->buffSize;
 
     if (f->buffSize - es >= en) {
         *ptr0 = (u_char *)f->data + es;
@@ -296,20 +296,16 @@ int viBufModifyPts(ViBuf *f, TimeStamp *new_ts)
     if (f->count_ts > 0) {
         while (loop) {
             TimeStamp *ts = &f->ts[rd];
-            int len = ts->len;
-            int newlen = new_ts->len;
-
-            if (len == 0 || newlen == 0) {
+            if (ts->len == 0 || new_ts->len == 0) {
                 break;
             }
-            if (IsPtsInRegion(ts->pos, new_ts->pos, newlen, datasize)) {
-                int overlap = MP2_MIN(new_ts->pos + newlen - ts->pos, len);
+            if (IsPtsInRegion(ts->pos, new_ts->pos, new_ts->len, datasize)) {
+                int overlap = MP2_MIN(new_ts->pos + new_ts->len - ts->pos, ts->len);
 
                 ts->pos = (ts->pos + overlap) % datasize;
-                len -= overlap;
-                ts->len = len;
+                ts->len -= overlap;
 
-                if (len == 0) {
+                if (ts->len == 0) {
                     if (ts->pts >= 0) {
                         ts->pts = TS_NONE;
                         ts->dts = TS_NONE;
@@ -340,6 +336,7 @@ int viBufGetTs(ViBuf *f, TimeStamp *ts)
     int datasize = f->n * VIBUF_ELM_SIZE;
     int isCleared = 0;
     int dmapos;
+    int write;
     int len;
     int i;
 
@@ -351,20 +348,18 @@ int viBufGetTs(ViBuf *f, TimeStamp *ts)
     dmapos = (d4madr_next + (bp >> 3) + datasize - (u_int)f->data) % datasize;
     len = f->count_ts;
 
-    if (len > 0) {
-        int rd = f->wt_ts - len;
+    write = f->wt_ts;
 
-        for (i = 0; i < len && !isCleared; i++) {
-            int index = (rd + f->n_ts + i) % f->n_ts;
+    for (i = 0; i < len && !isCleared; i++) {
+        int index = (write - len + f->n_ts + i) % f->n_ts;
 
-            if (IsPtsInRegion(dmapos, f->ts[index].pos, f->ts[index].len, datasize)) {
-                ts->pts = f->ts[index].pts;
-                ts->dts = f->ts[index].dts;
-                isCleared = 1;
-                f->ts[index].pts = TS_NONE;
-                f->ts[index].dts = TS_NONE;
-                f->count_ts -= MP2_MIN(1, f->count_ts);
-            }
+        if (IsPtsInRegion(dmapos, f->ts[index].pos, f->ts[index].len, datasize)) {
+            ts->pts = f->ts[index].pts;
+            ts->dts = f->ts[index].dts;
+            isCleared = 1;
+            f->ts[index].pts = TS_NONE;
+            f->ts[index].dts = TS_NONE;
+            f->count_ts -= MP2_MIN(1, f->count_ts);
         }
     }
 
@@ -536,10 +531,7 @@ int voBufIsFull(VoBuf *f)
 /* Return a pointer to the next writable video output frame buffer, or NULL if full. */
 VoData *voBufGetData(VoBuf *f)
 {
-    if (!voBufIsFull(f)) {
-        return f->data + f->write;
-    }
-    return NULL;
+    return voBufIsFull(f) ? NULL : &f->data[f->write];
 }
 
 /* Delete a video output buffer (no-op). */

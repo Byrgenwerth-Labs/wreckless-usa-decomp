@@ -201,6 +201,7 @@ vpDmaTag_ChangeCopy:
     jr      $31
     addiu   $2,$4,16
     .end vpDmaTag_ChangeCopy
+    .size vpDmaTag_ChangeCopy, . - vpDmaTag_ChangeCopy
 
 # The close targets are spaced 64 bytes apart. Each patches QWC.
     .macro finish_tag bytes
@@ -213,9 +214,11 @@ vpDmaTag_ChangeCopy:
     nop
     .endm
 
+    .ent _close_0
 _close_0:
     finish_tag 0
     .space 36
+    .end _close_0
 _close_4:
     sw      $0,0($4)
     sd      $0,4($4)

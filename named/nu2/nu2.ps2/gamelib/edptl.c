@@ -1,5 +1,12 @@
 #include "edptl.h"
 
+#define EDPP_NO_SOUND_ITEM 9999
+#define EDPP_MSG_NORMAL 0
+#define EDPP_MSG_SUCCESS 1
+#define EDPP_MSG_SUCCESS_COLOUR 0x8000c000
+#define EDPP_UV_SCALE 256.0f
+#define EDPP_UV_BIAS 524288.0f
+
 /* Registers the pointer to the game character's world location with the editor. */
 void edppRegisterPointerToGameCharLocation(NUVEC *loc) {
     edmainRegisterLocVec(loc);
@@ -39,7 +46,7 @@ int edppPtlCreate(NUVEC *pos, int type) {
             DebrisReflectionOrientation(edpp_ptls[idx].handle, edpp_ptls[idx].refrotz, edpp_ptls[idx].refroty,
                                         edpp_ptls[idx].refoff, edpp_ptls[idx].refbounce);
             DebrisSetGroupID(edpp_ptls[idx].handle, edpp_ptls[idx].group_id);
-            DebrisSetRoomID(edpp_ptls[idx].handle, 0);
+            DebrisSetRoomID(edpp_ptls[idx].handle, NULL);
 
             edpp_instances_used++;
             return idx;
@@ -182,7 +189,7 @@ void edppMultipleCopyPaste(void) {
 /* Processes controller input for camera movement, emitter placement, multi-copy and D-pad tuning. */
 void edppDoInput(NUPAD *pad) {
     if ((pad->paddata & SCE_PADselect) == 0) {
-        edcamDoInput();
+        edcamMove();
     }
 
     if ((pad->paddata & SCE_PADselect) != 0) {
@@ -702,7 +709,7 @@ void cbPtlApplyGrad(EdMenu *menu, EdMenuItem *item) {
                 info->colslot[i].g = keys[i].g * 255.0f;
                 info->colslot[i].b = keys[i].b * 255.0f;
             }
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
         }
     }
 
@@ -717,7 +724,7 @@ void cbPtlApplyGrad(EdMenu *menu, EdMenuItem *item) {
                 info->alpslot[i].t = keys[i].t;
                 info->alpslot[i].a = keys[i].r * 255.0f;
             }
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
         }
     }
 }
@@ -733,10 +740,10 @@ void cbChangeName(EdMenu *menu, EdMenuItem *item) {
 void cbCancelChangeNameMenu(EdMenu *menu) {
     if (edpp_create_type != -1 && debtab[edpp_create_type] != NULL) {
         if (debtab[edpp_create_type]->id[0] == '\0') {
-            CreateMessageMenu(menu, "Name Duplicate", NULL);
+            CreateMessageMenu(menu, "Name Duplicate", EDPP_MSG_NORMAL);
         } else {
-            eduiMenuDestroy(edpp_change_name_menu);
-            edpp_change_name_menu = NULL;
+            eduiMenuDestroy(namemenu);
+            namemenu = NULL;
         }
     }
 }
@@ -858,13 +865,13 @@ void cbPtlChangeY(EdMenu *menu, EdSliderItem *item) {
                 if (info->gensort == 0 || info->gensort == 8 || info->gensort == 9 || info->gensort == 10) {
                     info->variable_emit.y = item->value;
                 } else if (info->gensort == 6 || info->gensort == 7) {
-                    info->variable_emit.y = (int)(item->value * (65536.0f / 360.0f));
+                    info->variable_emit.y = (int)(item->value * (NU_TURN / 360.0f));
                 }
             } else if (menu == ptlvarstartmenu) {
                 if (info->gensort == 0 || info->gensort == 8 || info->gensort == 9 || info->gensort == 10) {
                     info->variable_start.y = item->value;
                 } else if (info->gensort == 6 || info->gensort == 7) {
-                    info->variable_start.y = (int)(item->value * (65536.0f / 360.0f));
+                    info->variable_start.y = (int)(item->value * (NU_TURN / 360.0f));
                 }
             }
         }
@@ -883,10 +890,10 @@ void cbPtlChangeZ(EdMenu *menu, EdSliderItem *item) {
                 if (info->gensort == 0 || info->gensort == 8 || info->gensort == 9 || info->gensort == 10) {
                     info->variable_emit.z = item->value;
                 } else if (info->gensort == 6 || info->gensort == 7) {
-                    info->variable_emit.z = (int)(item->value * (65536.0f / 360.0f));
+                    info->variable_emit.z = (int)(item->value * (NU_TURN / 360.0f));
                 } else if (info->gensort == 11) {
-                    info->variable_emit.z = (int)(item->value * (65536.0f / 360.0f));
-                    max_angle = 16384.0f - info->variable_emit.z;
+                    info->variable_emit.z = (int)(item->value * (NU_TURN / 360.0f));
+                    max_angle = NU_QUARTER_TURN - info->variable_emit.z;
                     info->variable_start.z = (info->variable_start.z < max_angle) ? info->variable_start.z : max_angle;
                     info->variable_start.z = (info->variable_start.z > -max_angle) ? info->variable_start.z : -max_angle;
                 }
@@ -894,10 +901,10 @@ void cbPtlChangeZ(EdMenu *menu, EdSliderItem *item) {
                 if (info->gensort == 0 || info->gensort == 8 || info->gensort == 9 || info->gensort == 10) {
                     info->variable_start.z = item->value;
                 } else if (info->gensort == 6 || info->gensort == 7) {
-                    info->variable_start.z = (int)(item->value * (65536.0f / 360.0f));
+                    info->variable_start.z = (int)(item->value * (NU_TURN / 360.0f));
                 } else if (info->gensort == 11) {
-                    info->variable_start.z = (int)(item->value * (65536.0f / 360.0f));
-                    max_angle = 16384.0f - info->variable_start.z;
+                    info->variable_start.z = (int)(item->value * (NU_TURN / 360.0f));
+                    max_angle = NU_QUARTER_TURN - info->variable_start.z;
                     info->variable_emit.z = (info->variable_emit.z < max_angle) ? info->variable_emit.z : max_angle;
                     info->variable_emit.z = (info->variable_emit.z > -max_angle) ? info->variable_emit.z : -max_angle;
                 }
@@ -930,7 +937,7 @@ void UpdateTotalPtls(debinftype *info) {
         if (on_timer != 0) {
             if (info->generate >= 0) {
                 total += info->generate;
-            } else if ((on_frame % ABS(info->generate)) == 0) {
+            } else if ((on_frame % abs(info->generate)) == 0) {
                 total++;
             }
             on_timer--;
@@ -973,9 +980,9 @@ void cbPtlChangeGenRate(EdMenu *menu, EdSliderItem *item) {
     }
 }
 
-/* Opens and attaches the generation-rate slider submenu for the nearest emitter's effect type (guess on 16-byte item style contents). */
+/* Opens and attaches the generation-rate slider submenu for the nearest emitter's effect type. */
 void cbChangeGenRateMenu(EdMenu *menu) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1004,9 +1011,9 @@ void cbPtlChangeETime(EdMenu *menu, EdSliderItem *item) {
     }
 }
 
-/* Opens and attaches the particle-lifetime slider submenu for the nearest emitter's effect type (guess on 16-byte item style contents). */
+/* Opens and attaches the particle-lifetime slider submenu for the nearest emitter's effect type. */
 void cbChangeETimeMenu(EdMenu *menu) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1041,7 +1048,7 @@ void cbPtlApplyJib(EdMenu *menu, EdMenuItem *item) {
         if (grad_jib_y_amp_item != NULL) {
             info->jibyamp = grad_jib_y_amp_item->value;
         }
-        DebUpdateEffect(info);
+        GenericDebinfoDmaTypeUpdate(info);
     }
 }
 
@@ -1091,7 +1098,7 @@ void cbPtlCopySize(EdMenu *menu, EdMenuItem *item) {
             }
         }
 
-        DebUpdateEffect(info);
+        GenericDebinfoDmaTypeUpdate(info);
     }
 }
 
@@ -1121,7 +1128,7 @@ void cbPtlApplySize(EdMenu *menu, EdMenuItem *item) {
             }
             info->minsize = min_size;
             info->maxsize = max_size;
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
         }
 
         count = eduiGradPickRead(grad_size_h_item, keys, 8);
@@ -1136,7 +1143,7 @@ void cbPtlApplySize(EdMenu *menu, EdMenuItem *item) {
             }
             info->minsize = min_size;
             info->maxsize = max_size;
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
         }
     }
 }
@@ -1165,11 +1172,11 @@ void cbPtlApplyRot(EdMenu *menu, EdMenuItem *item) {
 
             for (i = 0; i < count; i++) {
                 info->rotslot[i].t = keys[i].t;
-                info->rotslot[i].r = (int)((min_rot + keys[i].r * (max_rot - min_rot)) * (65536.0f / 360.0f));
+                info->rotslot[i].r = (int)((min_rot + keys[i].r * (max_rot - min_rot)) * (NU_TURN / 360.0f));
             }
             info->minrot = min_rot;
             info->maxrot = max_rot;
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
         }
     }
 }
@@ -1202,9 +1209,9 @@ void cbPtlSelGSort(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the effect list selection submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the effect list selection submenu. */
 void cbEffectListMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     effectlistmenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbCancelEffectListMenu, "Effect List");
     if (effectlistmenu != NULL) {
@@ -1220,9 +1227,9 @@ void cbEffectListMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the trigger switch type submenu for the nearest emitter (guess on 16-byte item style contents). */
+/* Opens and attaches the trigger switch type submenu for the nearest emitter. */
 void edptlcbSwitchTypeMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     edptl_switchtype_menu = eduiMenuCreate(70, 70, 180, 250, app_fnt, edptlcbCancelSwitchTypeMenu, "Switch Type");
     if (edptl_switchtype_menu != NULL) {
@@ -1238,9 +1245,9 @@ void edptlcbSwitchTypeMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the trigger switch configuration submenu for the nearest emitter (guess on 16-byte item style contents). */
+/* Opens and attaches the trigger switch configuration submenu for the nearest emitter. */
 void edptlcbSwitchMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
         edptl_switch_menu = eduiMenuCreate(70, 70, 180, 250, app_fnt, edptlcbCancelSwitchMenu, "Switch Menu");
@@ -1284,9 +1291,9 @@ void edptlcbDrawflagMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the render settings submenu with draw flag, group ID, and master test switch controls (guess on 16-byte item style contents). */
+/* Opens and attaches the render settings submenu with draw flag, group ID, and master test switch controls. */
 void edptlcbGroupMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     edptl_group_menu = eduiMenuCreate(70, 70, 250, 250, app_fnt, edptlcbCancelGroupMenu, "Render Settings");
     if (edptl_group_menu != NULL) {
@@ -1321,9 +1328,9 @@ void edptlcbClearPage(EdMenu *menu, EdMenuItem *item) {
     edppClearPage(item->id);
 }
 
-/* Opens and attaches the test page submenu to start, stop, or clear pages 1 and 2 (guess on 16-byte item style contents). */
+/* Opens and attaches the test page submenu to start, stop, or clear pages 1 and 2. */
 void edptlcbPageMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     edptl_page_menu = eduiMenuCreate(70, 70, 180, 250, app_fnt, edptlcbCancelPageMenu, "Test Page Menu");
     if (edptl_page_menu != NULL) {
@@ -1345,9 +1352,9 @@ void edptlcbPageMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the D-pad control mode submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the D-pad control mode submenu. */
 void edptlcbDpadModeMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     dpadmodemenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, edptlcbCancelDpadModeMenu, "Dpad Mode");
     if (dpadmodemenu != NULL) {
@@ -1375,9 +1382,9 @@ void edptlcbJumpToGameLocation(EdMenu *menu, EdMenuItem *item) {
     edcamSetPosAng(&entry_position, 0, 0);
 }
 
-/* Opens and attaches the particle effect type selection submenu for the active effect list (guess on 16-byte item style contents). */
+/* Opens and attaches the particle effect type selection submenu for the active effect list. */
 void cbPtlTypeMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     int i;
     int checked;
 
@@ -1406,9 +1413,9 @@ void cbPtlTypeMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle colour, alpha/distortion gradient, and distortion slider submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the particle colour, alpha/distortion gradient, and distortion slider submenu. */
 void cbPtlColMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
     int i;
 
@@ -1463,9 +1470,9 @@ void cbPtlColMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle jibber frequency and amplitude slider submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the particle jibber frequency and amplitude slider submenu. */
 void cbPtlJibMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1495,9 +1502,9 @@ void cbPtlJibMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle reflection plane offset and bounce factor slider submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the particle reflection plane offset and bounce factor slider submenu. */
 void edptlcbBounceMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debkeydatatype *keydata;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1518,9 +1525,9 @@ void edptlcbBounceMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle ghost count and separation slider submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the particle ghost count and separation slider submenu. */
 void edptlcbGhostMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1586,9 +1593,9 @@ void cbPtlApplyCollEnv(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the sound ID selection submenu for the sound slot identified by item->id (guess on 16-byte item style contents). */
+/* Opens and attaches the sound ID selection submenu for the sound slot identified by item->id. */
 void edptlcbSoundIDMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
     int i;
     int checked;
@@ -1597,7 +1604,7 @@ void edptlcbSoundIDMenu(EdMenu *menu, EdMenuItem *item) {
     edptl_soundid_menu = eduiMenuCreate(70, 70, 180, 250, app_fnt, edptlcbCancelSoundIDMenu, "Sound ID");
     if (edptl_soundid_menu != NULL) {
         eduiMenuAddItem(edptl_soundid_menu,
-                        eduiItemCheckCreate((item->id << 16) + 9999, &style,
+                        eduiItemCheckCreate((item->id << 16) + EDPP_NO_SOUND_ITEM, &style,
                                             info->sounds[item->id].id == -1, 0,
                                             edptlcbSetSoundID, "NONE"));
         for (i = 0; i < edSfxAllCount; i++) {
@@ -1619,9 +1626,9 @@ void edptlcbSoundIDMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the sound trigger mode submenu for the sound slot identified by item->id (guess on 16-byte item style contents). */
+/* Opens and attaches the sound trigger mode submenu for the sound slot identified by item->id. */
 void edptlcbSoundControlMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     info = debtab[debkeydata[edpp_ptls[edpp_nearest].handle].type];
@@ -1673,9 +1680,9 @@ void edptlcbSoundControlMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the per-sound configuration submenu for the sound slot identified by item->id (guess on 16-byte item colour constant). */
+/* Opens and attaches the per-sound configuration submenu for the sound slot identified by item->id. */
 void edptlcbSoundXMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     char title[16];
     debinftype *info;
 
@@ -1685,11 +1692,11 @@ void edptlcbSoundXMenu(EdMenu *menu, EdMenuItem *item) {
         edptl_soundx_menu = eduiMenuCreate(70, 70, 250, 300, app_fnt, edptlcbCancelSoundXMenu, title);
         if (edptl_soundx_menu != NULL) {
             eduiMenuAddItem(edptl_soundx_menu,
-                            eduiItemSelCreate(item->id, &col, 0, 0, edptlcbSoundIDMenu, "Sound ID..."));
+                            eduiItemSelCreate(item->id, &style, 0, 0, edptlcbSoundIDMenu, "Sound ID..."));
             eduiMenuAddItem(edptl_soundx_menu,
-                            eduiItemSelCreate(item->id, &col, 0, 0, edptlcbSoundControlMenu, "Sound Control..."));
+                            eduiItemSelCreate(item->id, &style, 0, 0, edptlcbSoundControlMenu, "Sound Control..."));
             eduiMenuAddItem(edptl_soundx_menu,
-                            eduiItemSliderCreateInt(item->id, &col, 0, edptlcbChangeSoundDelay,
+                            eduiItemSliderCreateInt(item->id, &style, 0, edptlcbChangeSoundDelay,
                                                     0, 50, info->sounds[item->id].delay, "Sound Delay"));
             eduiMenuAttach(menu, edptl_soundx_menu);
             edptl_soundx_menu->x = menu->x + 10;
@@ -1698,9 +1705,9 @@ void edptlcbSoundXMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the attached-sounds submenu with a quick sound ID slider for slot 0 (guess on 16-byte item colour constant). */
+/* Opens and attaches the attached-sounds submenu with a quick sound ID slider for slot 0. */
 void edptlcbSoundsMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1708,7 +1715,7 @@ void edptlcbSoundsMenu(EdMenu *menu, EdMenuItem *item) {
         edptl_sounds_menu = eduiMenuCreate(70, 70, 250, 300, app_fnt, edptlcbCancelSoundsMenu, "Attached Sounds");
         if (edptl_sounds_menu != NULL) {
             eduiMenuAddItem(edptl_sounds_menu,
-                            eduiItemSliderCreateInt(0, &col, 0, edptlcbQuickSetSoundID,
+                            eduiItemSliderCreateInt(0, &style, 0, edptlcbQuickSetSoundID,
                                                     -1, 51, info->sounds[0].id, "Sound ID"));
             eduiMenuAttach(menu, edptl_sounds_menu);
             edptl_sounds_menu->x = menu->x + 10;
@@ -1717,9 +1724,9 @@ void edptlcbSoundsMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the collision spheres submenu with envelope gradient, sphere count, and reset button (guess on 16-byte item colour constant). */
+/* Opens and attaches the collision spheres submenu with envelope gradient, sphere count, and reset button. */
 void cbPtlCollMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
     float val;
     int i;
@@ -1729,7 +1736,7 @@ void cbPtlCollMenu(EdMenu *menu, EdMenuItem *item) {
         collmenu = eduiMenuCreate(70, 70, 180, 300, app_fnt, cbPtlCancelCollMenu, "Collision Spheres");
         if (collmenu != NULL) {
             eduiMenuAddItem(collmenu,
-                            eduiItemGreyGradPickCreate(0, &col, cbPtlApplyCollEnv, "Collision Envelope"));
+                            eduiItemGreyGradPickCreate(0, &style, cbPtlApplyCollEnv, "Collision Envelope"));
             coll_env_item = (EdGradItem *)edui_last_item;
             for (i = 0; i < 8; i++) {
                 if (info->minsize == info->maxsize) {
@@ -1745,10 +1752,10 @@ void cbPtlCollMenu(EdMenu *menu, EdMenuItem *item) {
             }
 
             eduiMenuAddItem(collmenu,
-                            eduiItemSliderCreateInt(0, &col, 0, cbChangeNumCollSpheres,
+                            eduiItemSliderCreateInt(0, &style, 0, cbChangeNumCollSpheres,
                                                     0, 8, info->numspheres, "Num Spheres"));
             eduiMenuAddItem(collmenu,
-                            eduiItemSelCreate(1, &col, 0, 0, cbPtlDefaultCollEnv, "Default Envelope"));
+                            eduiItemSelCreate(1, &style, 0, 0, cbPtlDefaultCollEnv, "Default Envelope"));
             eduiMenuAttach(menu, collmenu);
             collmenu->x = menu->x + 10;
             collmenu->y = menu->y + 40;
@@ -1756,9 +1763,9 @@ void cbPtlCollMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle size submenu with width/height envelopes, min/max sliders, and copy actions (guess on 16-byte item colour constant). */
+/* Opens and attaches the particle size submenu with width/height envelopes, min/max sliders, and copy actions. */
 void cbPtlSizeMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
     float val;
     int i;
@@ -1768,7 +1775,7 @@ void cbPtlSizeMenu(EdMenu *menu, EdMenuItem *item) {
         ptlsizemenu = eduiMenuCreate(70, 70, 220, 300, app_fnt, cbPtlCancelSizeMenu, "Particle Size");
         if (ptlsizemenu != NULL) {
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemGreyGradPickCreate(0, &col, cbPtlApplySize, "Width Envelope"));
+                            eduiItemGreyGradPickCreate(0, &style, cbPtlApplySize, "Width Envelope"));
             grad_size_w_item = (EdGradItem *)edui_last_item;
             for (i = 0; i < 8; i++) {
                 if (info->minsize == info->maxsize) {
@@ -1783,7 +1790,7 @@ void cbPtlSizeMenu(EdMenu *menu, EdMenuItem *item) {
             }
 
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemGreyGradPickCreate(0, &col, cbPtlApplySize, "Height Envelope"));
+                            eduiItemGreyGradPickCreate(0, &style, cbPtlApplySize, "Height Envelope"));
             grad_size_h_item = (EdGradItem *)edui_last_item;
             for (i = 0; i < 8; i++) {
                 if (info->minsize == info->maxsize) {
@@ -1798,23 +1805,23 @@ void cbPtlSizeMenu(EdMenu *menu, EdMenuItem *item) {
             }
 
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlApplySize,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlApplySize,
                                                  0.0f, superscale * 5000.0f, info->minsize, "Min Size"));
             grad_size_min_item = (EdSliderItem *)edui_last_item;
             eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
             eduiItemSliderSetGranularity(edui_last_item, 0.1f);
 
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlApplySize,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlApplySize,
                                                  0.0f, superscale * 5000.0f, info->maxsize, "Max Size"));
             grad_size_max_item = (EdSliderItem *)edui_last_item;
             eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
             eduiItemSliderSetGranularity(edui_last_item, 0.1f);
 
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemSelCreate(1, &col, 0, 0, cbPtlCopySize, "Copy Width to Height"));
+                            eduiItemSelCreate(1, &style, 0, 0, cbPtlCopySize, "Copy Width to Height"));
             eduiMenuAddItem(ptlsizemenu,
-                            eduiItemSelCreate(2, &col, 0, 0, cbPtlCopySize, "Copy Height to Width"));
+                            eduiItemSelCreate(2, &style, 0, 0, cbPtlCopySize, "Copy Height to Width"));
 
             eduiMenuAttach(menu, ptlsizemenu);
             ptlsizemenu->x = menu->x + 10;
@@ -1823,9 +1830,9 @@ void cbPtlSizeMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle rotation submenu with rotation envelope and min/max degree sliders (guess on 16-byte item colour constant). */
+/* Opens and attaches the particle rotation submenu with rotation envelope and min/max degree sliders. */
 void cbPtlRotMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
     float val;
     int i;
@@ -1835,13 +1842,13 @@ void cbPtlRotMenu(EdMenu *menu, EdMenuItem *item) {
         ptlrotmenu = eduiMenuCreate(70, 70, 180, 300, app_fnt, cbPtlCancelRotMenu, "Particle Rotation");
         if (ptlrotmenu != NULL) {
             eduiMenuAddItem(ptlrotmenu,
-                            eduiItemGreyGradPickCreate(0, &col, cbPtlApplyRot, "Rotation Envelope"));
+                            eduiItemGreyGradPickCreate(0, &style, cbPtlApplyRot, "Rotation Envelope"));
             grad_rot_item = (EdGradItem *)edui_last_item;
             for (i = 0; i < 8; i++) {
                 if (info->minrot == info->maxrot) {
                     val = 1.0f;
                 } else {
-                    val = (info->rotslot[i].r * (360.0f / 65536.0f) - info->minrot) /
+                    val = (info->rotslot[i].r * (360.0f / NU_TURN) - info->minrot) /
                           (info->maxrot - info->minrot);
                 }
                 eduiGradStageAddRGB(grad_rot_item, info->rotslot[i].t, val, val, val);
@@ -1851,14 +1858,14 @@ void cbPtlRotMenu(EdMenu *menu, EdMenuItem *item) {
             }
 
             eduiMenuAddItem(ptlrotmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlApplyRot,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlApplyRot,
                                                  -720.0f, 1440.0f, info->minrot, "Min Rotation"));
             grad_rot_min_item = (EdSliderItem *)edui_last_item;
             eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
             eduiItemSliderSetGranularity(edui_last_item, 0.1f);
 
             eduiMenuAddItem(ptlrotmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlApplyRot,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlApplyRot,
                                                  -720.0f, 1440.0f, info->maxrot, "Max Rotation"));
             grad_rot_max_item = (EdSliderItem *)edui_last_item;
             eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
@@ -1871,9 +1878,9 @@ void cbPtlRotMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the cutoff, cuton, and draw-cutoff radii slider submenu (guess on 16-byte item colour constant). */
+/* Opens and attaches the cutoff, cuton, and draw-cutoff radii slider submenu. */
 void cbPtlCutOffMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1881,13 +1888,13 @@ void cbPtlCutOffMenu(EdMenu *menu, EdMenuItem *item) {
         ptlcutoffmenu = eduiMenuCreate(70, 70, 220, 300, app_fnt, cbPtlCancelCutOffMenu, "CutOff/On Radii");
         if (ptlcutoffmenu != NULL) {
             eduiMenuAddItem(ptlcutoffmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlChangeCutOff,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlChangeCutOff,
                                                  0.0f, superscale * 25.0f, info->cutoff, "CutOff Rad"));
             eduiMenuAddItem(ptlcutoffmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlChangeCutOn,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlChangeCutOn,
                                                  0.0f, superscale * 25.0f, info->cuton, "CutOn Rad"));
             eduiMenuAddItem(ptlcutoffmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlChangeDrawCutOff,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlChangeDrawCutOff,
                                                  0.0f, superscale * 25.0f, info->drawcutoff, "DrawCutOff Rad"));
             eduiMenuAttach(menu, ptlcutoffmenu);
             ptlcutoffmenu->x = menu->x + 10;
@@ -1896,9 +1903,9 @@ void cbPtlCutOffMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the emitter variation slider submenu tailored to the nearest emitter's generator sort mode (guess on 16-byte item style contents). */
+/* Opens and attaches the emitter variation slider submenu tailored to the nearest emitter's generator sort mode. */
 void cbPtlVarEmitMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -1921,13 +1928,13 @@ void cbPtlVarEmitMenu(EdMenu *menu, EdMenuItem *item) {
                                                      0.0f, superscale * 5.0f, info->variable_emit.x, "Rand Mag X"));
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeY,
-                                                     0.0f, 180.0f, info->variable_emit.y * (360.0f / 65536.0f),
+                                                     0.0f, 180.0f, info->variable_emit.y * (360.0f / NU_TURN),
                                                      "Rand Rot Y"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeZ,
-                                                     0.0f, 180.0f, info->variable_emit.z * (360.0f / 65536.0f),
+                                                     0.0f, 180.0f, info->variable_emit.z * (360.0f / NU_TURN),
                                                      "Rand Rot Z"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
@@ -1937,13 +1944,13 @@ void cbPtlVarEmitMenu(EdMenu *menu, EdMenuItem *item) {
                                                      0.0f, superscale * 5.0f, info->variable_emit.x, "Rand Mag"));
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeY,
-                                                     -90.0f, 180.0f, info->variable_emit.y * (360.0f / 65536.0f),
+                                                     -90.0f, 180.0f, info->variable_emit.y * (360.0f / NU_TURN),
                                                      "Step Rot Y"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeZ,
-                                                     -90.0f, 180.0f, info->variable_emit.z * (360.0f / 65536.0f),
+                                                     -90.0f, 180.0f, info->variable_emit.z * (360.0f / NU_TURN),
                                                      "Step Rot Z"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
@@ -1953,13 +1960,13 @@ void cbPtlVarEmitMenu(EdMenu *menu, EdMenuItem *item) {
                                                      0.0f, superscale * 5.0f, info->variable_emit.x, "Rand Mag X"));
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeY,
-                                                     0.0f, 180.0f, info->variable_emit.y * (360.0f / 65536.0f),
+                                                     0.0f, 180.0f, info->variable_emit.y * (360.0f / NU_TURN),
                                                      "Rand Rot Y"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
                 eduiMenuAddItem(ptlvaremitmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeZ,
-                                                     0.0f, 90.0f, info->variable_emit.z * (360.0f / 65536.0f),
+                                                     0.0f, 90.0f, info->variable_emit.z * (360.0f / NU_TURN),
                                                      "Rand Rot Z"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
@@ -1972,9 +1979,9 @@ void cbPtlVarEmitMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the random start or base emit vector slider submenu based on the nearest emitter's generator sort mode (guess on 16-byte item style contents). */
+/* Opens and attaches the random start or base emit vector slider submenu based on the nearest emitter's generator sort mode. */
 void cbPtlVarStartMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2002,13 +2009,13 @@ void cbPtlVarStartMenu(EdMenu *menu, EdMenuItem *item) {
                                                      0.0f, superscale * 5.0f, info->variable_start.x, "Base Mag"));
                 eduiMenuAddItem(ptlvarstartmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeY,
-                                                     -180.0f, 360.0f, info->variable_start.y * (360.0f / 65536.0f),
+                                                     -180.0f, 360.0f, info->variable_start.y * (360.0f / NU_TURN),
                                                      "Base Rot Y"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
                 eduiMenuAddItem(ptlvarstartmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeZ,
-                                                     -180.0f, 180.0f, info->variable_start.z * (360.0f / 65536.0f),
+                                                     -180.0f, 180.0f, info->variable_start.z * (360.0f / NU_TURN),
                                                      "Base Rot Z"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
@@ -2018,13 +2025,13 @@ void cbPtlVarStartMenu(EdMenu *menu, EdMenuItem *item) {
                                                      0.0f, superscale * 5.0f, info->variable_start.x, "Base Mag"));
                 eduiMenuAddItem(ptlvarstartmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeY,
-                                                     -180.0f, 360.0f, info->variable_start.y * (360.0f / 65536.0f),
+                                                     -180.0f, 360.0f, info->variable_start.y * (360.0f / NU_TURN),
                                                      "Base Rot Y"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
                 eduiMenuAddItem(ptlvarstartmenu,
                                 eduiItemSliderCreate(0, &style, 0, cbPtlChangeZ,
-                                                     -90.0f, 180.0f, info->variable_start.z * (360.0f / 65536.0f),
+                                                     -90.0f, 180.0f, info->variable_start.z * (360.0f / NU_TURN),
                                                      "Base Rot Z"));
                 eduiItemSliderSetFmt(edui_last_item, "(%1.01f)");
                 eduiItemSliderSetGranularity(edui_last_item, 0.1f);
@@ -2069,7 +2076,7 @@ void edptlcbApplyScaleFactor(EdMenu *menu) {
 
         info->jibxamp *= edpp_scale_factor;
         info->jibyamp *= edpp_scale_factor;
-        DebUpdateEffect(info);
+        GenericDebinfoDmaTypeUpdate(info);
     }
 
     if (menu->attached != NULL) {
@@ -2100,9 +2107,9 @@ void edptlcbScaleEffectMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the super-scale submenu with a global scale slider and an enabled or greyed-out Scale Effect entry (guess on 16-byte item style contents). */
+/* Opens and attaches the super-scale submenu with a global scale slider and an enabled or greyed-out Scale Effect entry. */
 void cbPtlSScaleMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     sscalemenu = eduiMenuCreate(70, 70, 180, 300, app_fnt, cbPtlCancelSScaleMenu, "Super Scale");
     if (sscalemenu != NULL) {
@@ -2129,10 +2136,10 @@ void cbPtlChangeTextureSelect(EdMenu *menu, EdTexturePickItem *item) {
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
         info = debtab[debkeydata[edpp_ptls[edpp_nearest].handle].type];
-        info->u1 = item->u1 * 256.0f + 524288.0f;
-        info->v1 = item->v1 * 256.0f + 524288.0f;
-        info->u2 = item->u2 * 256.0f + 524288.0f;
-        info->v2 = item->v2 * 256.0f + 524288.0f;
+        info->u1 = item->u1 * EDPP_UV_SCALE + EDPP_UV_BIAS;
+        info->v1 = item->v1 * EDPP_UV_SCALE + EDPP_UV_BIAS;
+        info->u2 = item->u2 * EDPP_UV_SCALE + EDPP_UV_BIAS;
+        info->v2 = item->v2 * EDPP_UV_SCALE + EDPP_UV_BIAS;
 
         if (menu->attached != NULL) {
             detached = menu->attached;
@@ -2143,13 +2150,13 @@ void cbPtlChangeTextureSelect(EdMenu *menu, EdTexturePickItem *item) {
             menu->cancel_cb(menu, detached);
         }
 
-        DebUpdateEffect(info);
+        GenericDebinfoDmaTypeUpdate(info);
     }
 }
 
-/* Creates (if needed) and attaches the texture UV selection submenu for the nearest emitter's effect type (guess on 16-byte item style contents). */
+/* Creates (if needed) and attaches the texture UV selection submenu for the nearest emitter's effect type. */
 void cbPtlTextureSelectMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2163,10 +2170,10 @@ void cbPtlTextureSelectMenu(EdMenu *menu, EdMenuItem *item) {
                                 eduiItemTexturePickCreate(0, &style, cbPtlChangeTextureSelect, "Texture Select"));
                 tex_item = (EdTexturePickItem *)edui_last_item;
                 tex_item->mtl = DebMat[1];
-                tex_item->u1 = (info->u1 - 524288.0f) * (1.0f / 256.0f);
-                tex_item->v1 = (info->v1 - 524288.0f) * (1.0f / 256.0f);
-                tex_item->u2 = (info->u2 - 524288.0f) * (1.0f / 256.0f);
-                tex_item->v2 = (info->v2 - 524288.0f) * (1.0f / 256.0f);
+                tex_item->u1 = (info->u1 - EDPP_UV_BIAS) * (1.0f / EDPP_UV_SCALE);
+                tex_item->v1 = (info->v1 - EDPP_UV_BIAS) * (1.0f / EDPP_UV_SCALE);
+                tex_item->u2 = (info->u2 - EDPP_UV_BIAS) * (1.0f / EDPP_UV_SCALE);
+                tex_item->v2 = (info->v2 - EDPP_UV_BIAS) * (1.0f / EDPP_UV_SCALE);
             }
         }
 
@@ -2199,7 +2206,7 @@ void cbPtlSelTextureType(EdMenu *menu, EdMenuItem *item) {
             }
 
             info->mat = item->id;
-            DebUpdateEffect(info);
+            GenericDebinfoDmaTypeUpdate(info);
 
             for (i = 0; i < EDPP_MAX_PTLS; i++) {
                 if (edpp_ptls[i].type == type && edpp_ptls[i].handle == EDPP_HANDLE_SHELVED) {
@@ -2236,9 +2243,9 @@ void cbPtlSelTextureType(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the texture blend mode and UV selector submenu for the nearest emitter's effect type (guess on 16-byte item colour constant). */
+/* Opens and attaches the texture blend mode and UV selector submenu for the nearest emitter's effect type. */
 void cbPtlTextureMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2246,13 +2253,13 @@ void cbPtlTextureMenu(EdMenu *menu, EdMenuItem *item) {
         texturemenu = eduiMenuCreate(70, 70, 180, 300, app_fnt, cbPtlCancelTextureMenu, "Texture");
         if (texturemenu != NULL) {
             eduiMenuAddItem(texturemenu,
-                            eduiItemCheckCreate(0, &col, info->mat == 0, 1,
+                            eduiItemCheckCreate(0, &style, info->mat == 0, 1,
                                                 cbPtlSelTextureType, "Addative"));
             eduiMenuAddItem(texturemenu,
-                            eduiItemCheckCreate(2, &col, info->mat == 2, 1,
+                            eduiItemCheckCreate(2, &style, info->mat == 2, 1,
                                                 cbPtlSelTextureType, "Modulation"));
             eduiMenuAddItem(texturemenu,
-                            eduiItemCheckCreate(3, &col, info->mat == 3, 1,
+                            eduiItemCheckCreate(3, &style, info->mat == 3, 1,
                                                 cbPtlSelTextureType, "Subtractive"));
 
             if (info->gensort != 0) {
@@ -2260,7 +2267,7 @@ void cbPtlTextureMenu(EdMenu *menu, EdMenuItem *item) {
                                 eduiItemSelCreate(7, &edgrey, 0, 0, NULL, "Glass"));
             } else {
                 eduiMenuAddItem(texturemenu,
-                                eduiItemCheckCreate(7, &col, info->mat == 7, 1,
+                                eduiItemCheckCreate(7, &style, info->mat == 7, 1,
                                                     cbPtlSelTextureType, "Glass"));
             }
 
@@ -2269,7 +2276,7 @@ void cbPtlTextureMenu(EdMenu *menu, EdMenuItem *item) {
                                 eduiItemSelCreate(1, &edgrey, 0, 0, NULL, "Texture Selector..."));
             } else {
                 eduiMenuAddItem(texturemenu,
-                                eduiItemSelCreate(1, &col, 0, 0, cbPtlTextureSelectMenu, "Texture Selector..."));
+                                eduiItemSelCreate(1, &style, 0, 0, cbPtlTextureSelectMenu, "Texture Selector..."));
             }
 
             eduiMenuAttach(menu, texturemenu);
@@ -2323,9 +2330,9 @@ void cbPtlChangeIvalOffRan(EdMenu *menu, EdSliderItem *item) {
     }
 }
 
-/* Opens and attaches the emitter on/off timing slider submenu for the nearest emitter's effect type (guess on 16-byte item colour constant). */
+/* Opens and attaches the emitter on/off timing slider submenu for the nearest emitter's effect type. */
 void cbPtlEmitTimeMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2333,19 +2340,19 @@ void cbPtlEmitTimeMenu(EdMenu *menu, EdMenuItem *item) {
         emittimemenu = eduiMenuCreate(70, 70, 180, 300, app_fnt, cbPtlCancelEmitTimeMenu, "Emitter Timing");
         if (emittimemenu != NULL) {
             eduiMenuAddItem(emittimemenu,
-                            eduiItemSliderCreateInt(0, &col, 0, cbPtlChangeIvalOn,
+                            eduiItemSliderCreateInt(0, &style, 0, cbPtlChangeIvalOn,
                                                     1, superscale * 120.0f - 1.0f,
                                                     info->ival_on, "On Time"));
             eduiMenuAddItem(emittimemenu,
-                            eduiItemSliderCreateInt(0, &col, 0, cbPtlChangeIvalOnRan,
+                            eduiItemSliderCreateInt(0, &style, 0, cbPtlChangeIvalOnRan,
                                                     0, superscale * 120.0f,
                                                     info->ival_on_ran, "Random On Time"));
             eduiMenuAddItem(emittimemenu,
-                            eduiItemSliderCreateInt(0, &col, 0, cbPtlChangeIvalOff,
+                            eduiItemSliderCreateInt(0, &style, 0, cbPtlChangeIvalOff,
                                                     0, superscale * 120.0f,
                                                     info->ival_off, "Off Time"));
             eduiMenuAddItem(emittimemenu,
-                            eduiItemSliderCreateInt(0, &col, 0, cbPtlChangeIvalOffRan,
+                            eduiItemSliderCreateInt(0, &style, 0, cbPtlChangeIvalOffRan,
                                                     0, superscale * 120.0f,
                                                     info->ival_off_ran, "Random Off Time"));
             eduiMenuAttach(menu, emittimemenu);
@@ -2355,9 +2362,9 @@ void cbPtlEmitTimeMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the emitter velocity slider submenu for the nearest emitter's effect type (guess on 16-byte item colour constant). */
+/* Opens and attaches the emitter velocity slider submenu for the nearest emitter's effect type. */
 void cbPtlEmitVelMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2365,7 +2372,7 @@ void cbPtlEmitVelMenu(EdMenu *menu, EdMenuItem *item) {
         ptlemitvelmenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbPtlCancelEmitVelMenu, "Emitter Vel");
         if (ptlemitvelmenu != NULL) {
             eduiMenuAddItem(ptlemitvelmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlChangeEmitVel,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlChangeEmitVel,
                                                  -(superscale * 10.0f), superscale * 20.0f,
                                                  info->emitmag, "Emitter Vel"));
             eduiMenuAttach(menu, ptlemitvelmenu);
@@ -2375,9 +2382,9 @@ void cbPtlEmitVelMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the gravity slider submenu for the nearest emitter's effect type (guess on 16-byte item colour constant). */
+/* Opens and attaches the gravity slider submenu for the nearest emitter's effect type. */
 void cbPtlGravMenu(EdMenu *menu, EdMenuItem *item) {
-    NUCOLOUR4 col = { 0.0f, 0.0f, 0.0f, 1.0f }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -2385,7 +2392,7 @@ void cbPtlGravMenu(EdMenu *menu, EdMenuItem *item) {
         ptlgravmenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbPtlCancelGravMenu, "Gravity");
         if (ptlgravmenu != NULL) {
             eduiMenuAddItem(ptlgravmenu,
-                            eduiItemSliderCreate(0, &col, 0, cbPtlChangeGrav,
+                            eduiItemSliderCreate(0, &style, 0, cbPtlChangeGrav,
                                                  superscale * -10.0f, superscale * 20.0f,
                                                  info->grav, "Gravity"));
             eduiMenuAttach(menu, ptlgravmenu);
@@ -2413,7 +2420,7 @@ int edppSaveEffects(char *filename, char list) {
         }
     }
 
-    EdFileSetMedia(1);
+    EdFileSetMedia(EDFILE_MEDIA_FILE);
     if (EdFileOpen(filename, NUFILE_WRITE) != 0) {
         EdFileWriteInt(21);
         EdFileWriteInt(type_count);
@@ -2541,12 +2548,12 @@ int edppSaveEffects(char *filename, char list) {
     return 0;
 }
 
-/* Local helper matching the inlined CreateMessageMenu calls in cbFileSaveEffects (guess on 3rd parameter and 16-byte style constant). */
-static void ShowMessageMenu(EdMenu *menu, char *message, unsigned int colour) {
-    EdItemStyle col = { { 0x800000c0, 0x800000c0, 0x800000c0, 0x800000c0 } }; /* guess: 16-byte constant at 0x004796c8 */
+/* Builds the message popup shared by the file callbacks and CreateMessageMenu (helper name is a guess). */
+static void ShowMessageMenu(EdMenu *menu, char *message, int type) {
+    EdItemStyle col = ED_STYLE_MESSAGE;
 
-    if (colour != 0) {
-        col.col[0] = colour;
+    if (type == EDPP_MSG_SUCCESS) {
+        col.col[0] = EDPP_MSG_SUCCESS_COLOUR;
     }
 
     messagemenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbCancelMessageMenu, "Message");
@@ -2558,7 +2565,7 @@ static void ShowMessageMenu(EdMenu *menu, char *message, unsigned int colour) {
     }
 }
 
-/* Builds the target particle file path from save settings, saves the active effect list, and shows a status message menu (guess on default directory string and 16-byte message style). */
+/* Builds the target particle file path from save settings, saves the active effect list, and shows a status message menu. */
 void cbFileSaveEffects(EdMenu *menu) {
     char filename[256];
     char gen_dir[256];
@@ -2569,7 +2576,7 @@ void cbFileSaveEffects(EdMenu *menu) {
     char lvl_ext[256];
 
     if (edbits_general_save_directory[0] == '\0') {
-        sprintf(gen_dir, "."); /* guess: string at 0x00479ea8 */
+        sprintf(gen_dir, ".");
     } else {
         strcpy(gen_dir, edbits_general_save_directory);
     }
@@ -2587,7 +2594,7 @@ void cbFileSaveEffects(EdMenu *menu) {
     }
 
     if (edbits_level_save_directory[0] == '\0') {
-        sprintf(lvl_dir, "."); /* guess: string at 0x00479ea8 */
+        sprintf(lvl_dir, ".");
     } else {
         strcpy(lvl_dir, edbits_level_save_directory);
     }
@@ -2611,19 +2618,19 @@ void cbFileSaveEffects(EdMenu *menu) {
     } else if (edpp_effect_list == 5) {
         sprintf(filename, "%s\\char.%s", gen_dir, gen_ext);
     } else {
-        ShowMessageMenu(menu, "File Save Error", 0);
+        ShowMessageMenu(menu, "File Save Error", EDPP_MSG_NORMAL);
     }
 
     if (edppSaveEffects(filename, edpp_effect_list) != 0) {
-        ShowMessageMenu(menu, "Saved OK", 0x8000c000);
+        ShowMessageMenu(menu, "Saved OK", EDPP_MSG_SUCCESS);
     } else {
-        ShowMessageMenu(menu, "File Save Error", 0);
+        ShowMessageMenu(menu, "File Save Error", EDPP_MSG_NORMAL);
     }
 }
 
 /* Deserializes a single particle effect definition into info according to the file version and list ID. */
 void FileLoadSingleEffectType(debinftype *info, int version, char listid) {
-    NUVEC dummy;
+    NUVEC legacy_vector; /* Pre-18 files store an extra vector after each variation. */
     int i;
 
     EdFileRead(info->id, sizeof(info->id));
@@ -2663,11 +2670,11 @@ void FileLoadSingleEffectType(debinftype *info, int version, char listid) {
     info->emitmag = EdFileReadFloat();
     EdFileRead(&info->variable_emit, sizeof(NUVEC));
     if (version < 18) {
-        EdFileRead(&dummy, sizeof(NUVEC));
+        EdFileRead(&legacy_vector, sizeof(legacy_vector));
     }
     EdFileRead(&info->variable_start, sizeof(NUVEC));
     if (version < 18) {
-        EdFileRead(&dummy, sizeof(NUVEC));
+        EdFileRead(&legacy_vector, sizeof(legacy_vector));
     }
 
     if ((version == 18 || version == 19) && info->gensort == 6) {
@@ -2777,10 +2784,10 @@ void FileLoadSingleEffectType(debinftype *info, int version, char listid) {
 }
 
 /* Allocates a particle page, loads effect types and shelved instances from filename, and returns the page index or -1 on failure. */
-int edppLoadPage(char *filename, char list, int scene) {
-    const int min_version = 5;
-    const int max_version = 21;
-    debinftype dummy_effect;
+int edppLoadPage(char *filename, char list, NUGSCENE *scene) {
+    int min_version = 5;
+    int max_version = 21;
+    debinftype skipped_effect;
     int version;
     int type_count;
     int ptl_count;
@@ -2807,7 +2814,7 @@ int edppLoadPage(char *filename, char list, int scene) {
         return -1;
     }
 
-    EdFileSetMedia(1);
+    EdFileSetMedia(EDFILE_MEDIA_FILE);
     if (EdFileOpen(filename, NUFILE_READ) == 0) {
         return -1;
     }
@@ -2837,7 +2844,7 @@ int edppLoadPage(char *filename, char list, int scene) {
     }
 
     for (i = 0; i < overflow; i++) {
-        FileLoadSingleEffectType(&dummy_effect, version, list);
+        FileLoadSingleEffectType(&skipped_effect, version, list);
     }
 
     if (list == 1 || list == 2) {
@@ -2915,8 +2922,8 @@ int edppLoadPage(char *filename, char list, int scene) {
 
     EdFileClose();
     edppDetermineNearest(1.0f);
-    edpp_page_scene[page] = scene;
     edpp_page_used[page] = 1;
+    edpp_page_scene[page] = scene;
     return page;
 }
 
@@ -3013,7 +3020,7 @@ void edppClearPage(char page) {
     edpp_page_used[page] = 0;
 }
 
-/* Clears all loaded particle pages, reloads general/level/character particle files, restarts effects, and shows a confirmation message (guess on default directory string). */
+/* Clears all loaded particle pages, reloads general/level/character particle files, restarts effects, and shows a confirmation message. */
 void cbFileLoadEffects(EdMenu *menu) {
     char filename[256];
     char gen_dir[256];
@@ -3031,7 +3038,7 @@ void cbFileLoadEffects(EdMenu *menu) {
     }
 
     if (edbits_general_save_directory[0] == '\0') {
-        sprintf(gen_dir, "."); /* guess: string at 0x00479ea8 */
+        sprintf(gen_dir, ".");
     } else {
         strcpy(gen_dir, edbits_general_save_directory);
     }
@@ -3049,7 +3056,7 @@ void cbFileLoadEffects(EdMenu *menu) {
     }
 
     if (edbits_level_save_directory[0] == '\0') {
-        sprintf(lvl_dir, "."); /* guess: string at 0x00479ea8 */
+        sprintf(lvl_dir, ".");
     } else {
         strcpy(lvl_dir, edbits_level_save_directory);
     }
@@ -3068,21 +3075,21 @@ void cbFileLoadEffects(EdMenu *menu) {
 
     sprintf(filename, "%s\\%s.%s", gen_dir, gen_name, gen_ext);
     if (NuFileSize(filename) > 0) {
-        edppLoadPage(filename, 0, 0);
+        edppLoadPage(filename, 0, NULL);
     }
 
     sprintf(filename, "%s\\%s.%s", lvl_dir, lvl_name, lvl_ext);
     if (NuFileSize(filename) > 0) {
-        edppLoadPage(filename, 1, 0);
+        edppLoadPage(filename, 1, NULL);
     }
 
     sprintf(filename, "%s\\char.%s", gen_dir, gen_ext);
     if (NuFileSize(filename) > 0) {
-        edppLoadPage(filename, 5, 0);
+        edppLoadPage(filename, 5, NULL);
     }
 
     edppRestartAllEffectsInLevel();
-    ShowMessageMenu(menu, "Loaded OK", 0x8000c000);
+    ShowMessageMenu(menu, "Loaded OK", EDPP_MSG_SUCCESS);
 }
 
 /* Serializes particle effect definitions for the requested list (and active instances when list == 2) to a memory card file. */
@@ -3098,7 +3105,7 @@ int edppMemCardSaveEffects(char *filename, char list) {
         }
     }
 
-    EdFileSetMedia(2);
+    EdFileSetMedia(EDFILE_MEDIA_MEMCARD);
     if (EdFileOpen(filename, NUFILE_WRITE) == 0) {
         return 0;
     }
@@ -3228,45 +3235,45 @@ int edppMemCardSaveEffects(char *filename, char list) {
     return EdFileClose() != 0;
 }
 
-/* Checks the memory card save limit for .eff files, saves all effects and instances under mcfilename, and shows a status message (guess on format string at 0x00479f38). */
+/* Checks the memory card save limit for .eff files, saves all effects and instances under mcfilename, and shows a status message. */
 void cbMemCardSaveEffects(EdMenu *menu) {
     char filename[256];
 
     sceMcGetDir(0, 0, "*.eff", 0, 10, mcdir);
     sceMcSync(0, NULL, &mcresult);
     if (mcresult >= 8) {
-        ShowMessageMenu(menu, "Too Many Effects Saves", 0);
+        ShowMessageMenu(menu, "Too Many Effects Saves", EDPP_MSG_NORMAL);
     } else {
-        sprintf(filename, "%s.eff", mcfilename); /* guess: string at 0x00479f38 */
+        sprintf(filename, "%s.eff", mcfilename);
         if (edppMemCardSaveEffects(filename, 2) != 0) {
-            ShowMessageMenu(menu, "Saved OK", 0x8000c000);
+            ShowMessageMenu(menu, "Saved OK", EDPP_MSG_SUCCESS);
         } else {
-            ShowMessageMenu(menu, "File Save Error", 0);
+            ShowMessageMenu(menu, "File Save Error", EDPP_MSG_NORMAL);
         }
     }
 }
 
-/* Checks the memory card save limit for .eft files, saves the active effect list types under mcfilename, and shows a status message (guess on format string at 0x00479f68). */
+/* Checks the memory card save limit for .eft files, saves the active effect list types under mcfilename, and shows a status message. */
 void cbMemCardSaveEffectTypes(EdMenu *menu) {
     char filename[256];
 
     sceMcGetDir(0, 0, "*.eft", 0, 10, mcdir);
     sceMcSync(0, NULL, &mcresult);
     if (mcresult >= 8) {
-        ShowMessageMenu(menu, "Too Many Effect Type Saves", 0);
+        ShowMessageMenu(menu, "Too Many Effect Type Saves", EDPP_MSG_NORMAL);
     } else {
-        sprintf(filename, "%s.eft", mcfilename); /* guess: string at 0x00479f68 */
+        sprintf(filename, "%s.eft", mcfilename);
         if (edppMemCardSaveEffects(filename, edpp_effect_list) != 0) {
-            ShowMessageMenu(menu, "Saved OK", 0x8000c000);
+            ShowMessageMenu(menu, "Saved OK", EDPP_MSG_SUCCESS);
         } else {
-            ShowMessageMenu(menu, "File Save Error", 0);
+            ShowMessageMenu(menu, "File Save Error", EDPP_MSG_NORMAL);
         }
     }
 }
 
 /* Deserializes a single particle effect definition from a memory card file into info according to version and listid. */
 void MemCardLoadSingleEffectType(debinftype *info, int version, char listid) {
-    NUVEC dummy;
+    NUVEC legacy_vector; /* Pre-18 files store an extra vector after each variation. */
     int i;
 
     EdFileRead(info->id, sizeof(info->id));
@@ -3299,11 +3306,11 @@ void MemCardLoadSingleEffectType(debinftype *info, int version, char listid) {
     info->emitmag = EdFileReadFloat();
     EdFileRead(&info->variable_emit, sizeof(NUVEC));
     if (version < 18) {
-        EdFileRead(&dummy, sizeof(NUVEC));
+        EdFileRead(&legacy_vector, sizeof(legacy_vector));
     }
     EdFileRead(&info->variable_start, sizeof(NUVEC));
     if (version < 18) {
-        EdFileRead(&dummy, sizeof(NUVEC));
+        EdFileRead(&legacy_vector, sizeof(legacy_vector));
     }
 
     if ((version == 18 || version == 19) && info->gensort == 6) {
@@ -3412,10 +3419,11 @@ int edppMemCardLoadEffects(char *filename, char list) {
     int min_version = 14;
     int max_version = 21;
     int version;
+    int file_count;
     int ptl_count;
     int i;
 
-    EdFileSetMedia(2);
+    EdFileSetMedia(EDFILE_MEDIA_MEMCARD);
     if (EdFileOpen(filename, NUFILE_READ) == 0) {
         return 0;
     }
@@ -3446,13 +3454,10 @@ int edppMemCardLoadEffects(char *filename, char list) {
 
     if (list == 1 || list == 2) {
         ParticleReset();
-        ptl_count = EdFileReadInt();
-        i = 0;
-        if (ptl_count > EDPP_MAX_PTLS) {
-            ptl_count = EDPP_MAX_PTLS;
-        }
+        file_count = EdFileReadInt();
+        ptl_count = MIN(EDPP_MAX_PTLS, file_count);
 
-        while (i < ptl_count) {
+        for (i = 0; i < ptl_count; i++) {
             EdFileRead(&edpp_ptls[i].pos, sizeof(NUVEC));
             edpp_ptls[i].rotz = EdFileReadShort();
             edpp_ptls[i].roty = EdFileReadShort();
@@ -3474,7 +3479,6 @@ int edppMemCardLoadEffects(char *filename, char list) {
             } else {
                 edpp_ptls[i].group_id = 0;
             }
-            i++;
         }
     }
 
@@ -3504,15 +3508,15 @@ void cbMemCardLoadEffects(EdMenu *menu, EdMenuItem *item) {
     sprintf(filename, (char *)mcdir[item->id].EntryName);
     if (edppMemCardLoadEffects(filename, 2) != 0) {
         edppRestartAllEffectsInLevel();
-        ShowMessageMenu(menu, "Loaded OK", 0x8000c000);
+        ShowMessageMenu(menu, "Loaded OK", EDPP_MSG_SUCCESS);
     } else {
-        ShowMessageMenu(menu, "File Load Error", 0);
+        ShowMessageMenu(menu, "File Load Error", EDPP_MSG_NORMAL);
     }
 }
 
-/* Lists .eff files on the memory card and opens the load effects submenu (guess on 16-byte item style contents). */
+/* Lists .eff files on the memory card and opens the load effects submenu. */
 void cbMemCardLoadEffectsMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     int i;
 
     sceMcGetDir(0, 0, "*.eff", 0, 10, mcdir);
@@ -3541,7 +3545,7 @@ int edppMemCardMergeEffects(char *filename, char list) {
     int count;
     int i;
 
-    EdFileSetMedia(2);
+    EdFileSetMedia(EDFILE_MEDIA_MEMCARD);
     if (EdFileOpen(filename, NUFILE_READ) == 0) {
         return 0;
     }
@@ -3585,15 +3589,15 @@ void cbMemCardMergeEffects(EdMenu *menu, EdMenuItem *item) {
 
     sprintf(filename, (char *)mcdir[item->id].EntryName);
     if (edppMemCardMergeEffects(filename, edpp_effect_list) != 0) {
-        ShowMessageMenu(menu, "Merged OK", 0x8000c000);
+        ShowMessageMenu(menu, "Merged OK", EDPP_MSG_SUCCESS);
     } else {
-        ShowMessageMenu(menu, "File Load Error", 0);
+        ShowMessageMenu(menu, "File Load Error", EDPP_MSG_NORMAL);
     }
 }
 
-/* Lists .eft files on the memory card and opens the merge effects submenu (guess on 16-byte item style contents). */
+/* Lists .eft files on the memory card and opens the merge effects submenu. */
 void cbMemCardMergeEffectsMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     int i;
 
     sceMcGetDir(0, 0, "*.eft", 0, 10, mcdir);
@@ -3631,15 +3635,15 @@ void cbMemCardDeleteEffects(EdMenu *menu, EdMenuItem *item) {
     }
 
     if (mcresult < 0) {
-        ShowMessageMenu(detached, "File Delete Error", 0);
+        ShowMessageMenu(detached, "File Delete Error", EDPP_MSG_NORMAL);
     } else {
-        ShowMessageMenu(detached, "File Delete OK", 0x8000c000);
+        ShowMessageMenu(detached, "File Delete OK", EDPP_MSG_SUCCESS);
     }
 }
 
-/* Lists .eff files on the memory card and opens the delete effects submenu (guess on 16-byte item style contents). */
+/* Lists .eff files on the memory card and opens the delete effects submenu. */
 void cbMemCardDeleteEffectsMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 1, 2, 3, 4 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     int i;
 
     sceMcGetDir(0, 0, "*.eff", 0, 10, mcdir);
@@ -3660,9 +3664,9 @@ void cbMemCardDeleteEffectsMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Prepares the memory card /ParticleData directory and opens the memory card submenu (guess on short path/wildcard strings and 16-byte item style contents). */
+/* Prepares the memory card /ParticleData directory and opens the memory card submenu. */
 void cbMemCardMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     sceMcGetInfo(0, 0, &mctype, &mcfree, &mcformat);
     sceMcSync(0, NULL, &mcresult);
@@ -3673,7 +3677,7 @@ void cbMemCardMenu(EdMenu *menu, EdMenuItem *item) {
         sceMcSync(0, NULL, &mcresult);
     }
 
-    sceMcChdir(0, 0, "/", NULL); /* guess: string at 0x00479fe8 */
+    sceMcChdir(0, 0, "/", NULL);
     sceMcSync(0, NULL, &mcresult);
     sceMcGetDir(0, 0, "ParticleData", 0, 10, mcdir);
     sceMcSync(0, NULL, &mcresult);
@@ -3684,7 +3688,7 @@ void cbMemCardMenu(EdMenu *menu, EdMenuItem *item) {
 
     sceMcChdir(0, 0, "/ParticleData", NULL);
     sceMcSync(0, NULL, &mcresult);
-    sceMcGetDir(0, 0, "*", 0, 10, mcdir); /* guess: string at 0x0047a010 */
+    sceMcGetDir(0, 0, "*", 0, 10, mcdir);
     sceMcSync(0, NULL, &mcresult);
 
     memcardmenu = eduiMenuCreate(70, 70, 270, 250, app_fnt, cbCancelMemCardMenu, "Memory Card");
@@ -3724,9 +3728,9 @@ void cbMemCardMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the clipboard submenu to cut, paste, or empty the particle effect clipboard (guess on 16-byte item style contents). */
+/* Opens and attaches the clipboard submenu to cut, paste, or empty the particle effect clipboard. */
 void edptlcbClipboardMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     char text[64];
     char list_name[32];
     debinftype *info;
@@ -3763,10 +3767,10 @@ void edptlcbClipboardMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the particle data management submenu (guess on 16-byte item style contents). */
+/* Opens and attaches the particle data management submenu. */
 void cbPtlDataMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* 16-byte local constant at 0x00479678 */
-    EdItemStyle disabled_style = { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } }; /* guess: 16-byte local constant at 0x0047a1b8 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
+    EdItemStyle disabled_style = ED_STYLE_DISABLED;
 
     ptldatamenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbPtlCancelDataMenu, "Data Menu");
     if (ptldatamenu != NULL) {
@@ -3807,10 +3811,10 @@ void cbPtlDataMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the emitter settings submenu for the nearest emitter's effect type (guess on 16-byte item style contents). */
+/* Opens and attaches the emitter settings submenu for the nearest emitter's effect type. */
 void cbPtlEmitMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* 16-byte local constant at 0x00479678 */
-    EdItemStyle disabled_style = { { 0x80808080, 0x80808080, 0x80808080, 0x80808080 } }; /* guess: 16-byte local constant at 0x0047a1b8 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
+    EdItemStyle disabled_style = ED_STYLE_DISABLED;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -3856,9 +3860,9 @@ void cbPtlEmitMenu(EdMenu *menu, EdMenuItem *item) {
     }
 }
 
-/* Opens and attaches the generator sort type submenu for the nearest emitter's effect type (guess on 16-byte item style contents). */
+/* Opens and attaches the generator sort type submenu for the nearest emitter's effect type. */
 void cbPtlGSortMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_nearest != -1 && edpp_ptls[edpp_nearest].handle != EDPP_HANDLE_FREE) {
@@ -3917,9 +3921,9 @@ void edptlcbResetParticles(EdMenu *menu, EdMenuItem *item) {
     edppRestartAllEffectsInLevel();
 }
 
-/* Initializes particle editor materials, emitter/page tables, state globals, and the GenCode and Options menus (guess on 16-byte item style constant). */
+/* Initializes particle editor materials, emitter/page tables, state globals, and the GenCode and Options menus. */
 void edppInit(void) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     int i;
 
     edpp_first_time_this_level = 1;
@@ -4070,21 +4074,9 @@ void edppPtlDestroy(int idx) {
     }
 }
 
-/* Creates and attaches a message popup menu to menu, using green text when type == 1 (guess on 16-byte item style constant). */
+/* Creates and attaches a message popup menu to menu, using green text when type == 1. */
 void CreateMessageMenu(EdMenu *menu, char *message, int type) {
-    EdItemStyle col = { { 0x800000c0, 0x800000c0, 0x800000c0, 0x800000c0 } }; /* guess: 16-byte constant at 0x004796c8 */
-
-    if (type == 1) {
-        col.col[0] = 0x8000c000;
-    }
-
-    messagemenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbCancelMessageMenu, "Message");
-    if (messagemenu != NULL) {
-        eduiMenuAddItem(messagemenu, eduiItemSelCreate(1, &col, 0, 0, NULL, message));
-        eduiMenuAttach(menu, messagemenu);
-        messagemenu->x = menu->x + 10;
-        messagemenu->y = menu->y + 40;
-    }
+    ShowMessageMenu(menu, message, type);
 }
 
 /* Frees the active debris handle of particle emitter instance idx and marks it shelved. */
@@ -4114,23 +4106,22 @@ void edppMultipleCopyClear(void) {
 }
 
 /* Advances the particle editor frame, processing either the active menu or editor input, and returns non-zero when Start is pressed. */
-int edppProc(NUPAD *pad) {
+int edppProc(float step, NUPAD *pad) {
     int ret;
 
     edptl_count += 5;
     if (edpp_active_menu != NULL) {
-        eduiMenuProcess(edpp_active_menu, pad);
-        ret = 0;
-    } else {
-        edppDoInput(pad);
-        edppDetermineNearest(1.0f);
-        if ((pad->paddata_db & SCE_PADstart) != 0) {
-            ret = 1;
-        } else {
-            ret = 0;
-        }
+        eduiMenuProcess(edpp_active_menu, pad, step);
+        return 0;
     }
 
+    edppDoInput(pad);
+    edppDetermineNearest(1.0f);
+    if ((pad->paddata_db & SCE_PADstart) != 0) {
+        ret = 1;
+    } else {
+        ret = 0;
+    }
     return ret;
 }
 
@@ -4165,9 +4156,9 @@ void cbPtlChangeGrav(EdMenu *menu, EdSliderItem *item) {
     }
 }
 
-/* Opens and attaches the text-picker submenu to rename the current debris effect type (guess on 16-byte item style contents). */
+/* Opens and attaches the text-picker submenu to rename the current debris effect type. */
 void cbChangeNameMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
     debinftype *info;
 
     if (edpp_create_type != -1) {
@@ -4562,7 +4553,7 @@ void edptlcbSetSoundID(EdMenu *menu, EdMenuItem *item) {
 
     slot = item->id >> 16;
     sound_id = item->id - (slot << 16);
-    if (sound_id == 9999) {
+    if (sound_id == EDPP_NO_SOUND_ITEM) {
         sound_id = -1;
     }
 
@@ -4720,9 +4711,9 @@ void cbPtlCancelGravMenu(EdMenu *menu) {
     ptlgravmenu = NULL;
 }
 
-/* Local helper matching the inlined confirmation menu creation in cbMemCardEraseConfirm (guess on helper name and 16-byte item style constant). */
+/* Local helper matching the inlined confirmation menu creation in cbMemCardEraseConfirm (guess on helper name). */
 static void ShowConfirmMenu(EdMenu *menu, char *title, void (*yes_cb)()) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     confirmmenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbCancelConfirmMenu, title);
     if (confirmmenu != NULL) {
@@ -4739,9 +4730,9 @@ void cbMemCardEraseConfirm(EdMenu *menu, EdMenuItem *item) {
     ShowConfirmMenu(menu, "Erase Card?", cbMemCardErase);
 }
 
-/* Opens and attaches the text-picker submenu to edit the memory card save file name (guess on 16-byte item style constant). */
+/* Opens and attaches the text-picker submenu to edit the memory card save file name. */
 void cbChangeFileNameMenu(EdMenu *menu, EdMenuItem *item) {
-    EdItemStyle style = { { 0x80000000, 0x80000000, 0x80000000, 0x80000000 } }; /* guess: 16-byte local constant at 0x00479678 */
+    EdItemStyle style = ED_STYLE_DEFAULT;
 
     filenamemenu = eduiMenuCreate(70, 70, 180, 250, app_fnt, cbCancelChangeFileNameMenu, "File Name");
     if (filenamemenu != NULL) {
@@ -4871,7 +4862,7 @@ void cbMemCardErase(EdMenu *menu, EdMenuItem *item) {
         menu->cancel_cb(menu, detached);
     }
 
-    CreateMessageMenu(detached, "Test message", 0);
+    CreateMessageMenu(detached, "Test message", EDPP_MSG_NORMAL);
 }
 
 /* Destroys and clears the file name submenu. */

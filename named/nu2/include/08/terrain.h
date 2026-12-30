@@ -5,6 +5,12 @@
 
 /* Names for terrain records and fields below are ours (not in types.h). */
 
+/* Our name for the flags copied as one word from a terrain entry. */
+typedef struct {
+    unsigned int rotating : 1;
+    unsigned int reserved : 31;
+} TerItemFlags;
+
 typedef struct {
     int hdrOffset;          /* 0x00: offset to TerFileHeader in 16-bit halfwords */
 } TerFilePrefix;
@@ -15,7 +21,7 @@ typedef struct {
     short type;             /* 0x10: chunk type (0=static, 1=platform, 2=wall spline, 3=crashdata) */
     short instId;           /* 0x12: scene instance index for platform chunks */
     char pad14[0x14];       /* 0x14 */
-    int flags;              /* 0x28: chunk flags */
+    TerItemFlags flags;     /* 0x28: chunk flags */
     short pad2c;            /* 0x2c */
     short id;               /* 0x2e: terrain or pickup identifier */
     int pad30;              /* 0x30 */
@@ -77,7 +83,7 @@ typedef struct {
     short *data;            /* 0x0c */
     NUVEC min;              /* 0x10 */
     NUVEC max;              /* 0x1c */
-    int flags;              /* 0x28 */
+    TerItemFlags flags;     /* 0x28 */
     TerItemType type;       /* 0x2c */
     short instId;           /* 0x30 */
     short id;               /* 0x32 */
@@ -127,7 +133,9 @@ typedef struct {
 } TerUnk18;                 /* 0x18 bytes */
 
 typedef union {
+    int val;
     TerPoly *poly;
+    NUVEC *vec;
     struct {
         short count;
         short itemIdx;
@@ -182,7 +190,7 @@ typedef struct {
 /* Our name for the terrain scan/rotation working state pointed to by TerI. */
 typedef struct {
     NUVEC startPos;             /* 0x00: saved/cast position (guess) */
-    char pad0c[0x0c];           /* 0x0c */
+    NUVEC startMove;            /* 0x0c: saved movement vector (guess) */
     NUVEC pos;                  /* 0x18 */
     NUVEC move;                 /* 0x24 */
     unsigned char scanMode;     /* 0x30: scan bounds mode (1=tight AABB, else=sphere range) (guess) */
@@ -229,12 +237,12 @@ extern void *crashdata;
 extern int PlatImpactId;
 extern int curSphereter;
 extern int curPickInst;
-extern void *TerrPoly;
+extern TerPoly *TerrPoly;
 extern int platinrange;
-extern void *ShadPoly;
-extern void *EShadPoly;
-extern void *ShadRoofPoly;
-extern void *EShadRoofPoly;
+extern TerPoly *ShadPoly;
+extern TerPoly *EShadPoly;
+extern TerPoly *ShadRoofPoly;
+extern TerPoly *EShadRoofPoly;
 extern NUVEC EShadNorm;
 extern float EShadY;
 extern NUVEC ShadRoofNorm;
@@ -250,6 +258,7 @@ extern short eshadhit;
 extern short shadroofhit;
 extern short eshadroofhit;
 extern int terraincnt;
+extern TerrShapeType *TerrShape;
 extern int TerrShapeAdjCnt;
 extern TerrainData *CurTerr;
 extern TerrainPickupData *PickupTerr;
@@ -262,9 +271,14 @@ extern TerInfo *TerI;
 extern TerPoly *ScaleTerrain;
 extern TerPoly ScaleTerrainT1[];
 extern TerPoly ScaleTerrainT2[];
+extern TerScanSlot *TempStackPtr;
+extern TerScanSlot TempScanStack[];
+#define TEMP_STACK_SIZE 4096 /* our name and size (guess) */
+extern TerScanSlot TempStack[TEMP_STACK_SIZE]; /* our name and size (guess) */
 extern NUMTX tertempmat;
 extern NUVEC4 tertempvec4;
 extern TerScanSlot *TerrOverRideScan;
+extern int TerrPlatDis;
 extern int PlatCrush;
 extern int plathitid;
 extern TerSphere SphereData[];
@@ -279,12 +293,18 @@ extern TerPoly PlatImpactTer;
 
 void *NuScratchAlloc32(int size);
 void NuScratchRelease(void);
+int PadRecPtr(void);
 void NuMtxInvRSS(NUMTX *d, NUMTX *m);
 void NuVec4MtxTransformVU0(NUVEC4 *d, NUVEC4 *v, NUMTX *m);
 void NuVec4MtxTransformVU0x4(NUVEC4 *d, NUVEC4 *v, NUMTX *m);
 void NuVec4MtxTransformVU0x2(NUVEC4 *d, NUVEC4 *v, NUMTX *m);
 void NuRndrLine3dDbg(float x1, float y1, float z1, float x2, float y2, float z2, int colour);
-void DeletePlatinst(int id);
+int NewPlatInst(NUMTX *mtx, int instId);
+int NewPlatPickupInst(NUMTX *mtx, int pickupId);
+int DeletePlatinst(int id);
+TerScanSlot *NewScanHandelFull(NUVEC *pos, NUVEC *move, float radius, int scanPlats, int mask);
+TerScanSlot *NewScanHandelSubset(TerScanSlot *scan, NUVEC *pos, NUVEC *move, float radius, int mask);
+TerScanSlot *NewScanHandel(NUVEC *pos, NUVEC *move, float radius, int scanPlats, TerScanSlot *scan);
 int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr);
 int ReadTerrainPickup(char *name, short **buffer, TerrainPickupData *pickup);
 void terrainpickupinit(char *name, short **buffer);
@@ -306,7 +326,7 @@ float NewCast(NUVEC *pos, float maxHeight);
 int CheckCylinder(int v0, int v1, int *vertMask, int clearMask);
 int CheckSphere(int vIdx);
 int CheckSphereTer(NUVEC *pos, float radius);
-int HitPoly(TerPoly *poly, float d0Start, float d0End, float d1Start, float d1End);
+int HitPoly(float d0Start, float d0End, float d1Start, float d1End, TerPoly *poly);
 int HitWallSpline(void);
 int HitTerrain(void);
 int HitTerrPoly(TerPoly *poly, int itemIdx);
@@ -320,5 +340,72 @@ int TerrainPlatformEmbedded(NUVEC *vel);
 void StorePlatImpact(void);
 int PlatformChecks(int steps, NUVEC *vel);
 int AddPickupTerrRot(int id, NUMTX *mtx, NUMTX *oldMtx, int rot);
+void NewTerrain(NUVEC *pos, NUVEC *vel, float minMove, float radius, unsigned char *groundFlags, int field32, int flags2Mask);
+void TerrainSideClamp(NUVEC *dir, NUVEC *pos);
+int TerrShapeSideStep(NUVEC *pos, NUVEC *vel, char *flags);
+void CubeImpact(NUMTX *mtx, NUMTX *oldMtx, NUVEC *norm, NUVEC *outPos, float scale);
+void TerrainWallSideSlide(NUVEC *vel, char *groundFlags, int angle, float speed, float yScale);
+void NewTerrainScaleY(NUVEC *pos, NUVEC *vel, unsigned char *groundFlags, int field32,
+                      float minMove, float radius, float yScale, int snapDown, int flags);
+void TerrainPolyEdge(NUVEC *v0, NUVEC *v1);
+int NewRayCastMask(NUVEC *start, NUVEC *ray, float radius, int mask, int flags);
+int NewRayCastSet(NUVEC *start, NUVEC *ray, float radius, int scanPlats, int flags,
+                  float hitTimeBias, float planeBias);
+int NewRayCastSetMask(NUVEC *start, NUVEC *ray, float radius, int scanPlats, int mask,
+                      int flags, float hitTimeBias, float planeBias);
+void ScanTerrainHandel(int mask, TerScanSlot *scan);
+int NewRayCastSetHandel(NUVEC *start, NUVEC *ray, float radius, TerScanSlot *scan, int mask,
+                        float hitTimeBias, float planeBias);
+int TerrainTrackBack(NUVEC *pos, NUVEC *dir, float radius, NUVEC *outPos, float hitTimeBias);
+void ScanTerrainPlatform(int itemIdx, int mask);
+int NewRayCastPlatForm(NUVEC *start, NUVEC *ray, float radius, int platIdx, int mask, float hitTimeBias);
+void TerrShowCamTerr(void);
+void DrawHitTerrain(void);
+void *TerrainGetCur(void);
+void AddCollisionSphere(NUVEC *pos, float radius);
+void AddPickupTerr(int id, NUVEC *pos);
+void NewTerrAxisFreedom(TerrShapeType *shape, NUVEC *pos);
+void NewShapeInit(TerrShapeType *shape);
+void *CrashDataPtr(void);
+void noterraininit(void);
+int TerrainInfo(void);
+int TerrainInfoExtra(void);
+int ShadowRoofInfo(void);
+int EShadowRoofInfo(void);
+void ShadowDir(NUVEC *dir);
+int EShadowInfo(void);
+int CheckForPlatInst(int instId);
+void ReassignPickupInst(int platIdx, int pickupId);
+int FindPlatInst(int instId);
+void PlatOnOff(int platIdx, int on);
+void UpdatePlatinst(int platIdx, NUMTX *mtx);
+void PlatInstRotate(int platIdx, int rotate);
+void PlatInstBounce(int platIdx, float force, float spring, float damping);
+int PlatInstGetHit(int platIdx);
+void PlatInstCenter(int platIdx, NUVEC *center);
+int PlatImpactInfo(NUVEC *norm, int *surface, int *extra);
+int PlatformCrush(void);
+void TerrainPlatGetMtx(int platIdx, NUMTX **oldMtx, NUMTX **mtx);
+int TerrainPlatId(void);
+void TerrainTrackFlush(void);
+void NewScanInit(void);
+void NewRaySetDisablePalt(int platIdx);
+void DrawPlatform(int platIdx);
+void TerrainWallAng(float ang);
+void PlatformUpdateCallback(void (*func)(void *), void *arg);
+void FullDeflect(NUVEC *norm, NUVEC *src, NUVEC *dst);
+void FullReflect(NUVEC *norm, NUVEC *src, NUVEC *dst);
+void TerrFlush(void);
+void DrawMSitu(int itemIdx);
+int InsideLineF(float px, float py, float x1, float y1, float x2, float y2);
+TerUnk18 *ScanTerrId(void *id);
+TerUnk18 *AllocTerrId(void);
+NUVEC TerCrossProduct(NUVEC *a, NUVEC *b);
+int FullDeflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst);
+void FullDeflectSize(NUVEC *norm, NUVEC *src, NUVEC *dst);
+void FullReflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst);
+void TerrainMoveImpactData(void);
+void PlatformConnect(char *trackId, NUVEC *move, NUVEC *vel, int platIdx);
+void OffPlat(void);
 
 #endif

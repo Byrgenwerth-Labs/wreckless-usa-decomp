@@ -293,6 +293,7 @@ NUTEXANIMPROG *NuTexAnimProgReadScript(VARIPTR *buffer, char *file)
     NUTEXANIMPROG *prog;
     NUFPAR *parser;
     VARIPTR work;
+    short *end;
     int len, id;
 
     if (buffer) {
@@ -319,9 +320,9 @@ NUTEXANIMPROG *NuTexAnimProgReadScript(VARIPTR *buffer, char *file)
                 nta_labels[id] = parprog->eop;
             }
         }
-        work.s16 = prog->code + prog->eop;
+        end = &prog->code[prog->eop];
         if (buffer)
-            *buffer = work;
+            buffer->s16 = end;
         NuFParDestroy(parser);
         NuTexAnimProgAssembleEnd(prog);
         prog->succ = sys_progs;

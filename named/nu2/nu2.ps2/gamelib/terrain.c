@@ -4,12 +4,12 @@ void *crashdata;
 int PlatImpactId;
 int curSphereter;
 int curPickInst;
-void *TerrPoly;
+TerPoly *TerrPoly;
 int platinrange;
-void *ShadPoly;
-void *EShadPoly;
-void *ShadRoofPoly;
-void *EShadRoofPoly;
+TerPoly *ShadPoly;
+TerPoly *EShadPoly;
+TerPoly *ShadRoofPoly;
+TerPoly *EShadRoofPoly;
 NUVEC ShadNorm;
 NUVEC EShadNorm;
 float EShadY;
@@ -40,11 +40,13 @@ TerInfo *TerI;
  * and precomputes XZ bounding boxes for 16-segment wall spline chunks. */
 int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr) {
     char filename[100];
-    TerFilePrefix *prefix;
     TerFileHeader *hdr;
     TerWallSpline *spline;
-    int i;
+    short *data;
+    int offset;
     int count;
+    int group;
+    int i;
 
     NuDebugMsgProlog("..\\nu2.ps2\\gamelib\\terrain.c", 1078)("store adv (%d)", buffer);
     strcpy(filename, name);
@@ -53,9 +55,10 @@ int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr) {
         return -1;
     }
 
-    prefix = (TerFilePrefix *)*buffer;
-    hdr = (TerFileHeader *)(*buffer + prefix->hdrOffset);
+    data = *buffer;
+    offset = ((TerFilePrefix *)data)->hdrOffset;
     *buffer += 2;
+    hdr = (TerFileHeader *)(data + offset);
     terr->wallSplines = NULL;
     crashdata = NULL;
     count = 0;
@@ -65,16 +68,16 @@ int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr) {
         switch (hdr->entries[i].type) {
         case 0:
         case 1: {
-            TerItem *item = &terr->items[startIndex++];
-            item->id = hdr->entries[i].id;
-            item->type = hdr->entries[i].type;
-            item->instId = hdr->entries[i].instId;
-            item->data = *buffer;
-            item->pos.x = hdr->entries[i].pos.x;
-            item->pos.y = hdr->entries[i].pos.y;
-            item->pos.z = hdr->entries[i].pos.z;
-            item->flags = hdr->entries[i].flags;
+            terr->items[startIndex].id = hdr->entries[i].id;
+            terr->items[startIndex].type = hdr->entries[i].type;
+            terr->items[startIndex].instId = hdr->entries[i].instId;
+            terr->items[startIndex].pos.x = hdr->entries[i].pos.x;
+            terr->items[startIndex].pos.y = hdr->entries[i].pos.y;
+            terr->items[startIndex].pos.z = hdr->entries[i].pos.z;
+            terr->items[startIndex].data = *buffer;
+            terr->items[startIndex].flags = hdr->entries[i].flags;
             count++;
+            startIndex++;
             break;
         }
         case 2: {
@@ -98,15 +101,15 @@ int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr) {
 
     spline = (TerWallSpline *)terr->wallSplines;
     while (spline != NULL) {
-        for (i = 0; i < spline->count; i += 16) {
-            if (spline->pts[i].y != 2147483648.0f) {
-                if (i + 15 < spline->count) {
-                    float minX = spline->pts[i].x;
+        for (group = 0; group < spline->count; group += 16) {
+            if (spline->pts[group].y != 2147483648.0f) {
+                if (group + 15 < spline->count) {
+                    float minX = spline->pts[group].x;
                     float maxX = minX;
-                    float minZ = spline->pts[i].z;
+                    float minZ = spline->pts[group].z;
                     float maxZ = minZ;
                     int j;
-                    for (j = i + 1; j <= i + 16; j++) {
+                    for (j = group + 1; j <= group + 16; j++) {
                         if (spline->pts[j].x < minX) {
                             minX = spline->pts[j].x;
                         }
@@ -120,12 +123,12 @@ int ReadTerrain(char *name, int startIndex, short **buffer, TerrainData *terr) {
                             maxZ = spline->pts[j].z;
                         }
                     }
-                    spline->pts[i].y = minX;
-                    spline->pts[i + 1].y = maxX;
-                    spline->pts[i + 2].y = minZ;
-                    spline->pts[i + 3].y = maxZ;
+                    spline->pts[group].y = minX;
+                    spline->pts[group + 1].y = maxX;
+                    spline->pts[group + 2].y = minZ;
+                    spline->pts[group + 3].y = maxZ;
                 } else {
-                    spline->pts[i].y = 2147483648.0f;
+                    spline->pts[group].y = 2147483648.0f;
                 }
             }
         }
@@ -147,8 +150,15 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     TerItem *item;
     int i;
     int c;
+    int polyCount;
+    int instId;
+    TerGroup *group;
+    TerPoly *poly;
+    short *start = *buffer;
     int oldBuffering;
     int platCount;
+    int gx;
+    int gz;
     int gridX;
     int gridZ;
     float minX;
@@ -164,9 +174,9 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     terr->items = (TerItem *)*buffer;
     *buffer += (2176 * sizeof(TerItem)) / 2;
 
-    for (i = 0; i < 17; i++) {
-        terr->unk814c[i].field18 = 0;
-        terr->unk814c[i].field1c = 0;
+    for (c = 0; c < 17; c++) {
+        terr->unk814c[c].field18 = 0;
+        terr->unk814c[c].field1c = 0;
     }
 
     memset(terr->items, 0, 2048 * sizeof(TerItem));
@@ -200,15 +210,15 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     terr->field4cac = 0;
     PlatImpactId = -1;
     curSphereter = 0;
-    TerrPoly = NULL;
     platinrange = 0;
-    platCount = 0;
     ShadPoly = NULL;
+    platCount = 0;
+    TerrPoly = NULL;
     terraincnt = 0;
 
     terr->numTerr = ReadTerrain(name, 0, buffer, terr);
     if (terr->numTerr < 0) {
-        *buffer = (short *)terr;
+        *buffer = start;
         return NULL;
     }
 
@@ -216,7 +226,7 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     item = terr->items;
     for (i = 0; i < 2048; i++, item++) {
         if (item->type == 0 || item->type == 1) {
-            TerGroup *group = (TerGroup *)item->data;
+            group = (TerGroup *)item->data;
             minX = 200000000.0f;
             maxX = -200000000.0f;
             minY = 200000000.0f;
@@ -226,10 +236,8 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
             maxZ = -200000000.0f;
 
             while (group->id >= 0) {
-                int polyCount = group->numPolys;
-                group++;
-                while (polyCount > 0) {
-                    TerPoly *poly = (TerPoly *)group;
+                poly = (TerPoly *)(group + 1);
+                for (polyCount = group->numPolys; polyCount > 0; polyCount--, poly++) {
                     float distSqr;
 
                     if (poly->extra >= 0xf0) {
@@ -303,10 +311,8 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
                     if (distSqr > maxRadiusSqr) {
                         maxRadiusSqr = distSqr;
                     }
-
-                    group = (TerGroup *)(poly + 1);
-                    polyCount--;
                 }
+                group = (TerGroup *)poly;
             }
 
             item->radiusSqr = maxRadiusSqr;
@@ -336,8 +342,9 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     item = terr->items;
     for (i = 0; i < 2048; i++, item++) {
         if (item->type == 0 || item->type == 1) {
-            TerGroup *group = (TerGroup *)item->data;
+            group = (TerGroup *)item->data;
             while (group->id >= 0) {
+                polyCount = group->numPolys;
                 if (group->minX + item->pos.x < minX) {
                     minX = group->minX + item->pos.x;
                 }
@@ -350,26 +357,25 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
                 if (group->maxZ + item->pos.z > maxZ) {
                     maxZ = group->maxZ + item->pos.z;
                 }
-                group = (TerGroup *)((TerPoly *)(group + 1) + group->numPolys);
+                group++;
+                group = (TerGroup *)((TerPoly *)group + polyCount);
             }
         }
     }
 
-    terr->numGridEntries = 0;
     gridX = 7;
+    terr->numGridEntries = 0;
     gridZ = 7;
-    item = terr->items;
-    for (i = 0; i < 2048; i++, item++) {
+    for (i = 0, item = terr->items; i < 2048; item++, i++) {
         if (item->type == 0) {
-            TerGroup *group = (TerGroup *)item->data;
-            int gx;
-            int gz;
+            group = (TerGroup *)item->data;
 
             itemMinX[i] = 200000000.0f;
             itemMinZ[i] = 200000000.0f;
             itemMaxX[i] = -200000000.0f;
             itemMaxZ[i] = -200000000.0f;
             while (group->id >= 0) {
+                polyCount = group->numPolys;
                 if (group->minX + item->pos.x < itemMinX[i]) {
                     itemMinX[i] = group->minX + item->pos.x;
                 }
@@ -382,23 +388,24 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
                 if (group->maxZ + item->pos.z > itemMaxZ[i]) {
                     itemMaxZ[i] = group->maxZ + item->pos.z;
                 }
-                group = (TerGroup *)((TerPoly *)(group + 1) + group->numPolys);
+                group++;
+                group = (TerGroup *)((TerPoly *)group + polyCount);
             }
 
-            gz = (int)((itemMinZ[i] + itemMaxZ[i]) * 0.5f - minZ);
             gx = (int)((itemMinX[i] + itemMaxX[i]) * 0.5f - minX);
-            gz = (int)((gz * gridZ) / (maxZ - minZ));
+            gz = (int)((itemMinZ[i] + itemMaxZ[i]) * 0.5f - minZ);
             gx = (int)((gx * gridX) / (maxX - minX));
+            gz = (int)((gz * gridZ) / (maxZ - minZ));
             if (gz < 0) {
                 gz = 0;
             }
-            if (gz >= gridZ) {
+            if (gz > gridZ - 1) {
                 gz = gridZ - 1;
             }
             if (gx < 0) {
                 gx = 0;
             }
-            if (gx >= gridX) {
+            if (gx > gridX - 1) {
                 gx = gridX - 1;
             }
             cell[i] = gx + gz * gridX;
@@ -413,8 +420,7 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
         maxX = -200000000.0f;
 
         terr->cells[terr->numCells].start = terr->numGridEntries;
-        item = terr->items;
-        for (i = 0; i < 2048; i++, item++) {
+        for (i = 0, item = terr->items; i < 2048; item++, i++) {
             if (cell[i] == c && item->type == 0) {
                 if (itemMinX[i] < minX) {
                     minX = itemMinX[i];
@@ -442,16 +448,15 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
     }
 
     terr->cells[256].start = terr->numGridEntries;
-    item = terr->items;
-    for (i = 0; i < 2048; i++, item++) {
+    for (i = 0, item = terr->items; i < 2048; item++, i++) {
         if (item->type == 1) {
             terr->gridIndices[terr->numGridEntries++] = i;
             terr->cells[256].count++;
             if (platCount < 180) {
-                int instId = item->instId;
+                instId = item->instId;
                 item->instId = platCount;
                 if (instId < scene->numinstance) {
-                    terr->platforms[item->instId].flag0 = item->flags & 1;
+                    terr->platforms[item->instId].flag0 = item->flags.rotating;
                     if (scene->instances[instId].anim != NULL) {
                         terr->platforms[item->instId].mtx = &scene->instances[instId].anim->mtx;
                     } else {
@@ -472,44 +477,45 @@ short *terraininit(int situation, short **buffer, int a, int b, char *name, NUGS
 
     nufile_buffering_enabled = oldBuffering;
     TerrShapeAdjCnt = 0;
-    return (short *)terr;
+    return start;
 }
 
 /* Loads a pickup .ter file into buffer, populates pickup terrain items and ID lookup table,
  * and links any wall splines or crash data. */
 int ReadTerrainPickup(char *name, short **buffer, TerrainPickupData *pickup) {
     char filename[100];
-    TerFilePrefix *prefix;
     TerFileHeader *hdr;
-    int i;
+    short *data;
+    int offset;
     int count;
+    int i;
 
     strcpy(filename, name);
     strcat(filename, ".ter");
     NuFileLoadBuffer(filename, *buffer, 0x7fffffff);
 
     crashdata = NULL;
-    prefix = (TerFilePrefix *)*buffer;
-    hdr = (TerFileHeader *)(*buffer + prefix->hdrOffset);
+    data = *buffer;
+    offset = ((TerFilePrefix *)data)->hdrOffset;
     *buffer += 2;
+    hdr = (TerFileHeader *)(data + offset);
     count = 0;
 
     for (i = 0; i < hdr->count; i++) {
         switch (hdr->entries[i].type) {
         case 0:
         case 1: {
-            TerItem *item = &pickup->items[count];
-            item->id = hdr->entries[i].id;
-            if (item->id >= 0 && item->id < 128) {
-                pickup->idMap[item->id] = count;
+            pickup->items[count].id = hdr->entries[i].id;
+            if ((unsigned short)pickup->items[count].id < 128) {
+                pickup->idMap[pickup->items[count].id] = count;
             }
-            item->type = hdr->entries[i].type;
-            item->instId = hdr->entries[i].instId;
-            item->data = *buffer;
-            item->pos.x = hdr->entries[i].pos.x;
-            item->pos.y = hdr->entries[i].pos.y;
-            item->pos.z = hdr->entries[i].pos.z;
-            item->flags = hdr->entries[i].flags;
+            pickup->items[count].type = hdr->entries[i].type;
+            pickup->items[count].instId = hdr->entries[i].instId;
+            pickup->items[count].pos.x = hdr->entries[i].pos.x;
+            pickup->items[count].pos.y = hdr->entries[i].pos.y;
+            pickup->items[count].pos.z = hdr->entries[i].pos.z;
+            pickup->items[count].data = *buffer;
+            pickup->items[count].flags = hdr->entries[i].flags;
             count++;
             break;
         }
@@ -573,8 +579,7 @@ void terrainpickupinit(char *name, short **buffer) {
         pickup->platforms[i].field60 = 0.0f;
     }
 
-    i = 128;
-    while (i--) {
+    for (i = 0; i < 128; i++) {
         pickup->idMap[i] = -1;
     }
 
@@ -583,8 +588,8 @@ void terrainpickupinit(char *name, short **buffer) {
     PlatImpactId = -1;
     curPickInst = 0;
     curSphereter = 0;
-    ShadPoly = NULL;
     platinrange = 0;
+    ShadPoly = NULL;
     TerrPoly = NULL;
     terraincnt = 0;
 
@@ -668,8 +673,8 @@ void terrainpickupinit(char *name, short **buffer) {
         }
     }
 
-    for (i = 0; i < 32; i++) {
-        pickup->items[i].instId = i;
+    for (i = 0, item = pickup->items; i < 32; item++, i++) {
+        item->instId = i;
         pickup->platforms[i].mtx = NULL;
     }
 
@@ -1419,7 +1424,7 @@ void DeRotatePoint(NUVEC *pt) {
 }
 
 /* Returns 1 if 2D point (px, py) lies on the inside half-plane of directed edge (x1, y1)->(x2, y2) (our helper name, guess). */
-static inline int InsideLine(float px, float py, float x1, float y1, float x2, float y2) {
+static inline short InsideLine(float px, float py, float x1, float y1, float x2, float y2) {
     if ((px - x1) * (y2 - y1) + (py - y1) * (x1 - x2) < 0.0f) {
         return 0;
     }
@@ -1431,77 +1436,42 @@ static inline int InsideLine(float px, float py, float x1, float y1, float x2, f
 int InsidePolLines(NUVEC *norm, float px, float py, float pz, float ax, float ay, float az, float bx, float by, float bz) {
     if (NuFabs(norm->y) >= NuFabs(norm->x) && NuFabs(norm->y) >= NuFabs(norm->z)) {
         if (norm->y < 0.0f) {
-            if (!InsideLine(px, pz, 0.0f, 0.0f, ax, az)) {
-                return 0;
+            if (InsideLine(px, pz, 0.0f, 0.0f, ax, az) &&
+                InsideLine(px, pz, bx, bz, 0.0f, 0.0f) &&
+                InsideLine(px, pz, ax, az, bx, bz)) {
+                return 1;
             }
-            if (!InsideLine(px, pz, bx, bz, 0.0f, 0.0f)) {
-                return 0;
-            }
-            if (!InsideLine(px, pz, ax, az, bx, bz)) {
-                return 0;
-            }
-            return 1;
-        } else {
-            if (!InsideLine(px, pz, ax, az, 0.0f, 0.0f)) {
-                return 0;
-            }
-            if (!InsideLine(px, pz, 0.0f, 0.0f, bx, bz)) {
-                return 0;
-            }
-            if (!InsideLine(px, pz, bx, bz, ax, az)) {
-                return 0;
-            }
+        } else if (InsideLine(px, pz, ax, az, 0.0f, 0.0f) &&
+                InsideLine(px, pz, 0.0f, 0.0f, bx, bz) &&
+                InsideLine(px, pz, bx, bz, ax, az)) {
             return 1;
         }
     } else if (NuFabs(norm->x) >= NuFabs(norm->y) && NuFabs(norm->x) >= NuFabs(norm->z)) {
         if (norm->x < 0.0f) {
-            if (!InsideLine(py, pz, ay, az, 0.0f, 0.0f)) {
-                return 0;
+            if (InsideLine(py, pz, ay, az, 0.0f, 0.0f) &&
+                InsideLine(py, pz, 0.0f, 0.0f, by, bz) &&
+                InsideLine(py, pz, by, bz, ay, az)) {
+                return 1;
             }
-            if (!InsideLine(py, pz, 0.0f, 0.0f, by, bz)) {
-                return 0;
-            }
-            if (!InsideLine(py, pz, by, bz, ay, az)) {
-                return 0;
-            }
-            return 1;
-        } else {
-            if (!InsideLine(py, pz, 0.0f, 0.0f, ay, az)) {
-                return 0;
-            }
-            if (!InsideLine(py, pz, by, bz, 0.0f, 0.0f)) {
-                return 0;
-            }
-            if (!InsideLine(py, pz, ay, az, by, bz)) {
-                return 0;
-            }
+        } else if (InsideLine(py, pz, 0.0f, 0.0f, ay, az) &&
+                InsideLine(py, pz, by, bz, 0.0f, 0.0f) &&
+                InsideLine(py, pz, ay, az, by, bz)) {
             return 1;
         }
     } else {
         if (norm->z < 0.0f) {
-            if (!InsideLine(py, px, 0.0f, 0.0f, ay, ax)) {
-                return 0;
+            if (InsideLine(py, px, 0.0f, 0.0f, ay, ax) &&
+                InsideLine(py, px, by, bx, 0.0f, 0.0f) &&
+                InsideLine(py, px, ay, ax, by, bx)) {
+                return 1;
             }
-            if (!InsideLine(py, px, by, bx, 0.0f, 0.0f)) {
-                return 0;
-            }
-            if (!InsideLine(py, px, ay, ax, by, bx)) {
-                return 0;
-            }
-            return 1;
-        } else {
-            if (!InsideLine(py, px, ay, ax, 0.0f, 0.0f)) {
-                return 0;
-            }
-            if (!InsideLine(py, px, 0.0f, 0.0f, by, bx)) {
-                return 0;
-            }
-            if (!InsideLine(py, px, by, bx, ay, ax)) {
-                return 0;
-            }
+        } else if (InsideLine(py, px, ay, ax, 0.0f, 0.0f) &&
+                InsideLine(py, px, 0.0f, 0.0f, by, bx) &&
+                InsideLine(py, px, by, bx, ay, ax)) {
             return 1;
         }
     }
+    return 0;
 }
 
 /* Scans static terrain (via a 16-slot XZ cache) and optionally moving platforms around pos,
@@ -2557,11 +2527,12 @@ int CheckCylinder(int v0, int v1, int *vertMask, int clearMask) {
     v.z = -TerI->rotV[v0].z;
     NuVecCross(&v, &v, &edge);
 
+    hitZ = -(v.x * perp.x + v.y * perp.y) / s;
     tmp.x = perp.y * edge.z;
     tmp.y = -(perp.x * edge.z);
     tmp.z = perp.x * edge.y - perp.y * edge.x;
-    hitZ = -(v.x * perp.x + v.y * perp.y) / s;
-    tmp.z /= NuFsqrt(tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z);
+    s = NuFsqrt(tmp.x * tmp.x + tmp.y * tmp.y + tmp.z * tmp.z);
+    tmp.z /= s;
 
     halfChord = NuFsqrt(TerI->radiusSqr - perpDistSqr) / tmp.z;
     if (halfChord < 0.0f) {
@@ -2576,10 +2547,10 @@ int CheckCylinder(int v0, int v1, int *vertMask, int clearMask) {
             if (hitZ / TerI->moveLen < TerI->hitTime) {
                 TerI->hitType = 2;
                 TerI->hitTime = hitZ / TerI->moveLen;
-                *vertMask &= clearMask;
                 TerI->hitNorm.x = -(TerI->rotV[v0].x + edge.x * s);
                 TerI->hitNorm.y = -(TerI->rotV[v0].y + edge.y * s);
                 TerI->hitNorm.z = hitZ - (TerI->rotV[v0].z + edge.z * s);
+                *vertMask &= clearMask;
                 return 1;
             }
             *vertMask &= clearMask;
@@ -2593,7 +2564,7 @@ int CheckCylinder(int v0, int v1, int *vertMask, int clearMask) {
         s = edge.x * (TerI->rotV[v1].x - TerI->rotV[v0].x) +
             edge.y * (TerI->rotV[v1].y - TerI->rotV[v0].y) +
             edge.z * (TerI->rotV[v1].z - TerI->rotV[v0].z);
-        if (d < 0.0f || d > s) {
+        if (d < 0.0f || s < d) {
             return 0;
         }
 
@@ -2714,7 +2685,7 @@ int CheckSphereTer(NUVEC *pos, float radius) {
 /* Tests a swept sphere (or ray when TerI->yOffset == 0) against a terrain polygon's
  * triangle face(s), edges (CheckCylinder), and vertices (CheckSphere), recording the
  * earliest hit in TerI and returning non-zero if poly became the closest hit. */
-int HitPoly(TerPoly *poly, float d0Start, float d0End, float d1Start, float d1End) {
+int HitPoly(float d0Start, float d0End, float d1Start, float d1End, TerPoly *poly) {
     NUVEC pt;
     int vertMask;
     int hit;
@@ -3028,12 +2999,13 @@ int HitWallSpline(void) {
  * TerrOverRideScan or TerI->scanBuf, and active collision spheres in SphereData, updating
  * PlatCrush, plathitid, and TerI hit state, and clearing TerrOverRideScan. */
 int HitTerrain(void) {
-    TerScanSlot *scanPtr;
+    short *scanPtr;
     float d0End;
     float d0Start;
     float d1End;
     float d1Start;
     float radius;
+    TerPoly **polyPtr;
     int hit;
     int i;
 
@@ -3043,9 +3015,9 @@ int HitTerrain(void) {
     d1Start = 0.0f;
 
     if (TerrOverRideScan == NULL) {
-        scanPtr = &TerI->scanBuf[0];
+        scanPtr = (short *)TerI->scanBuf;
     } else {
-        scanPtr = TerrOverRideScan;
+        scanPtr = (short *)TerrOverRideScan;
     }
 
     hit = 0;
@@ -3057,19 +3029,16 @@ int HitTerrain(void) {
     TerI->moveXZLen = NuFsqrt(TerI->move.x * TerI->move.x + TerI->move.z * TerI->move.z);
 
 nextBlock:
-    while (scanPtr->hdr.count > 0) {
-        int polyCount = scanPtr->hdr.count;
-        int itemIdx = scanPtr->hdr.itemIdx;
-        TerPoly **polyPtr = (TerPoly **)(scanPtr + 1);
+    while (scanPtr[0] > 0) {
+        TerI->relPos.x = TerI->pos.x - CurTerr->items[scanPtr[1]].pos.x;
+        TerI->relPos.y = TerI->pos.y - CurTerr->items[scanPtr[1]].pos.y;
+        TerI->relPos.z = TerI->pos.z - CurTerr->items[scanPtr[1]].pos.z;
+        TerI->relEnd.x = TerI->pos.x + TerI->move.x - CurTerr->items[scanPtr[1]].pos.x;
+        TerI->relEnd.y = TerI->pos.y + TerI->move.y - CurTerr->items[scanPtr[1]].pos.y;
+        TerI->relEnd.z = TerI->pos.z + TerI->move.z - CurTerr->items[scanPtr[1]].pos.z;
 
-        TerI->relPos.x = TerI->pos.x - CurTerr->items[itemIdx].pos.x;
-        TerI->relPos.y = TerI->pos.y - CurTerr->items[itemIdx].pos.y;
-        TerI->relPos.z = TerI->pos.z - CurTerr->items[itemIdx].pos.z;
-        TerI->relEnd.x = TerI->pos.x + TerI->move.x - CurTerr->items[itemIdx].pos.x;
-        TerI->relEnd.y = TerI->pos.y + TerI->move.y - CurTerr->items[itemIdx].pos.y;
-        TerI->relEnd.z = TerI->pos.z + TerI->move.z - CurTerr->items[itemIdx].pos.z;
-
-        while (polyCount > 0) {
+        polyPtr = (TerPoly **)(scanPtr + 2);
+        for (i = scanPtr[0]; i > 0; i--, polyPtr++) {
             TerPoly *poly = *polyPtr;
             int checkPoly = 0;
 
@@ -3102,24 +3071,21 @@ nextBlock:
                 }
             }
 
-            if (checkPoly && HitPoly(poly, d0Start, d0End, d1Start, d1End)) {
+            if (checkPoly && HitPoly(d0Start, d0End, d1Start, d1End, poly)) {
                 hit = 1;
-                TerI->hitItem = scanPtr->hdr.itemIdx;
+                TerI->hitItem = scanPtr[1];
                 if ((TerI->hitType & 0x10) && (TerI->hitPoly->flags2 & 0x80)) {
                     PlatCrush = TerI->hitPoly->surface + 1;
                 }
             }
-
-            polyPtr++;
-            polyCount--;
         }
 
-        scanPtr = (TerScanSlot *)polyPtr;
+        scanPtr = (short *)polyPtr;
     }
 
-    if (scanPtr->hdr.count < 0) {
-        while (scanPtr->hdr.count < 0) {
-            scanPtr += ABS(scanPtr->hdr.count) + 1;
+    if (scanPtr[0] < 0) {
+        while (scanPtr[0] < 0) {
+            scanPtr += ABS(scanPtr[0]) * 2 + 2;
         }
         goto nextBlock;
     }
@@ -3199,7 +3165,7 @@ int HitTerrPoly(TerPoly *poly, int itemIdx) {
     }
 
     if (checkPoly) {
-        if (HitPoly(poly, d0Start, d0End, d1Start, d1End)) {
+        if (HitPoly(d0Start, d0End, d1Start, d1End, poly)) {
             hit = 1;
             TerI->hitItem = itemIdx;
         }
@@ -3968,6 +3934,25 @@ void RayImpact(NUVEC *ray) {
     }
 }
 
+/* Record contact with a moving platform. */
+static inline void PlatformConnectInline(char *trackId, NUVEC *move, NUVEC *vel, int platIdx) {
+    if (CurTrackInfo != NULL) {
+        CurTrackInfo->field08 = 4;
+        CurTrackInfo->platIdx = platIdx;
+        CurTrackInfo->flags |= 1;
+    } else {
+        CurTrackInfo = AllocTerrIdInline();
+        if (CurTrackInfo != NULL) {
+            move->y = 0.0f;
+            CurTrackInfo->field00 = trackId;
+            CurTrackInfo->flags |= 1;
+            CurTrackInfo->platIdx = platIdx;
+            CurTrackInfo->field08 = 4;
+            vel->y = 0.0f;
+        }
+    }
+}
+
 /* Resolves a swept-sphere terrain collision in TerI: saves the hit polygon, computes the
  * wall/floor slope threshold, advances position or deflects remaining movement and velocity
  * against wall or floor contacts, and updates CurTrackInfo / TerrWallNorm / platform flags. */
@@ -4117,23 +4102,7 @@ void TerrainImpact(NUVEC *outPos, NUVEC *vel, char *groundFlags) {
         TerI->hitItem != -1 &&
         CurTerr->items[TerI->hitItem].type == TER_ITEM_PLATFORM &&
         TerI->worldNorm.y >= wallThresh) {
-        short platIdx = CurTerr->items[TerI->hitItem].instId;
-
-        if (CurTrackInfo != NULL) {
-            CurTrackInfo->field08 = 4;
-            CurTrackInfo->platIdx = platIdx;
-            CurTrackInfo->flags |= 1;
-        } else {
-            CurTrackInfo = AllocTerrIdInline();
-            if (CurTrackInfo != NULL) {
-                TerI->move.y = 0.0f;
-                CurTrackInfo->field08 = 4;
-                CurTrackInfo->field00 = TerI->trackId;
-                CurTrackInfo->flags |= 1;
-                CurTrackInfo->platIdx = platIdx;
-                vel->y = 0.0f;
-            }
-        }
+        PlatformConnectInline(TerI->trackId, &TerI->move, vel, CurTerr->items[TerI->hitItem].instId);
     }
 }
 
@@ -4185,7 +4154,7 @@ int TerrainPlatformMoveCheck(NUVEC *pos, NUVEC *norm, int platIdx, int resolve, 
     NUVEC savedMove;
     NUVEC savedHitNorm;
     NUVEC savedWorldNorm;
-    TerScanSlot *scanPtr;
+    short *scanPtr;
     short itemIdx;
     short savedHitItem;
     short savedField86;
@@ -4193,12 +4162,12 @@ int TerrainPlatformMoveCheck(NUVEC *pos, NUVEC *norm, int platIdx, int resolve, 
     float savedHitTime;
 
     itemIdx = CurTerr->platforms[platIdx].terrIdx;
-    scanPtr = TerI->platScanStart;
-    while (scanPtr->hdr.count > 0) {
-        if (scanPtr->hdr.itemIdx == itemIdx) {
-            scanPtr->hdr.count = -ABS(scanPtr->hdr.count);
+    scanPtr = (short *)TerI->platScanStart;
+    while (scanPtr[0] > 0) {
+        if (scanPtr[1] == itemIdx) {
+            scanPtr[0] = -ABS(scanPtr[0]);
         }
-        scanPtr += ABS(scanPtr->hdr.count) + 1;
+        scanPtr += ABS(scanPtr[0]) * 2 + 2;
     }
 
     if (pos->y > TerI->pos.y && pos->y < TerI->pos.y + 0.01f) {
@@ -4235,13 +4204,13 @@ int TerrainPlatformMoveCheck(NUVEC *pos, NUVEC *norm, int platIdx, int resolve, 
     TerI->hitNorm = savedHitNorm;
     TerI->worldNorm = savedWorldNorm;
 
-    scanPtr = TerI->platScanStart;
+    scanPtr = (short *)TerI->platScanStart;
     if (TerI->hitType < 0x10 || keepMasked == 0) {
-        while (scanPtr->hdr.count != 0) {
-            if (scanPtr->hdr.itemIdx == itemIdx) {
-                scanPtr->hdr.count = ABS(scanPtr->hdr.count);
+        while (scanPtr[0] != 0) {
+            if (scanPtr[1] == itemIdx) {
+                scanPtr[0] = ABS(scanPtr[0]);
             }
-            scanPtr += ABS(scanPtr->hdr.count) + 1;
+            scanPtr += ABS(scanPtr[0]) * 2 + 2;
         }
     }
 
@@ -4659,7 +4628,10 @@ static inline int FullDeflectTestInline(NUVEC *dst, NUVEC *src, NUVEC *norm) {
     dst->x = norm->x * dot + src->x;
     dst->y = norm->y * dot + src->y;
     dst->z = norm->z * dot + src->z;
-    return dot > 0.0f;
+    if (dot > 0.0f) {
+        return 1;
+    }
+    return 0;
 }
 
 /* Tracks an object riding a moving or rotating platform: projects its position by the
@@ -4693,8 +4665,7 @@ int PlatformChecks(int steps, NUVEC *vel) {
     while (src[0] > 0) {
         int n;
 
-        dst[0] = src[0];
-        n = src[0];
+        n = dst[0] = src[0];
         dst[1] = src[1];
         src += 2;
         dst += 2;
@@ -4829,12 +4800,12 @@ int PlatformChecks(int steps, NUVEC *vel) {
 
                 dot = dir.x * TerI->platPos.x + dir.y * TerI->platPos.y + dir.z * TerI->platPos.z;
                 if (dot > 0.0f) {
-                    float scale = (dir.w - tmp) / dot;
+                    dot = (dir.w - tmp) / dot;
 
-                    if (scale < 0.8f) {
-                        TerI->platPos.x = TerI->platPos.x * scale + TerI->pos.x;
-                        TerI->platPos.y = TerI->platPos.y * scale + TerI->pos.y;
-                        TerI->platPos.z = TerI->platPos.z * scale + TerI->pos.z;
+                    if (dot < 0.8f) {
+                        TerI->platPos.x = TerI->platPos.x * dot + TerI->pos.x;
+                        TerI->platPos.y = TerI->platPos.y * dot + TerI->pos.y;
+                        TerI->platPos.z = TerI->platPos.z * dot + TerI->pos.z;
                         tmp = 1.0f;
                     } else {
                         tmp = 0.0f;
@@ -4849,8 +4820,6 @@ int PlatformChecks(int steps, NUVEC *vel) {
     } while (clear == 0 && steps > 0 && tmp != 0.0f);
 
     if (clear != 0) {
-        short hitPlatIdx;
-
         TerrPoly = newTerI->hitPoly;
         TerI->pos = TerI->platPos;
         if (vel->y < 0.0f) {
@@ -4862,22 +4831,7 @@ int PlatformChecks(int steps, NUVEC *vel) {
         }
 
         TerI->trackId[1] = 1;
-        hitPlatIdx = CurTerr->items[newTerI->hitItem].instId;
-        if (CurTrackInfo != NULL) {
-            CurTrackInfo->field08 = 4;
-            CurTrackInfo->platIdx = hitPlatIdx;
-            CurTrackInfo->flags |= 1;
-        } else {
-            CurTrackInfo = AllocTerrIdInline();
-            if (CurTrackInfo != NULL) {
-                oldTerI->move.y = 0.0f;
-                CurTrackInfo->field08 = 4;
-                CurTrackInfo->field00 = oldTerI->trackId;
-                CurTrackInfo->flags |= 1;
-                CurTrackInfo->platIdx = hitPlatIdx;
-                vel->y = 0.0f;
-            }
-        }
+        PlatformConnectInline(oldTerI->trackId, &oldTerI->move, vel, CurTerr->items[newTerI->hitItem].instId);
     }
 
     NuScratchRelease();
@@ -4983,4 +4937,2832 @@ int AddPickupTerrRot(int id, NUMTX *mtx, NUMTX *oldMtx, int rot) {
     CurTerr->field4cac++;
     CurTerr->delPlatIds[CurTerr->field4cac - 1] = platIdx;
     return platIdx;
+}
+
+/* Finds the tracking slot in CurTerr->unk4cd0 matching id (our inline helper for ScanTerrId, guess). */
+static inline TerUnk18 *ScanTerrIdInline(void *id) {
+    int i;
+
+    if (CurTerr == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < 4; i++) {
+        if (CurTerr->unk4cd0[i].field00 == id) {
+            return &CurTerr->unk4cd0[i];
+        }
+    }
+    return NULL;
+}
+
+/* Runs swept-sphere terrain collision for an object at pos moving by vel with sphere radius,
+ * scanning nearby terrain and resolving up to 4 iterative impacts (float/int parameter order is a guess). */
+void NewTerrain(NUVEC *pos, NUVEC *vel, float minMove, float radius, unsigned char *groundFlags, int field32, int flags2Mask) {
+    int steps;
+
+    if (CurTerr == NULL) {
+        return;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+    PlatCrush = 0;
+    terrhitflags = 0;
+    CurTrackInfo = ScanTerrIdInline(groundFlags);
+    TerrOverRideScan = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->radiusSqr = radius * radius;
+    TerI->invRadius = 1.0f / radius;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->sphereYOffScale = 1.0f;
+    TerI->yOffset = radius;
+    TerI->pos.x = pos->x;
+    TerI->pos.y = pos->y + radius;
+    TerI->pos.z = pos->z;
+    TerI->move = *vel;
+    TerI->field34 = minMove;
+    TerI->field32 = field32;
+    TerI->trackId = (char *)groundFlags;
+    TerI->scanMode = 0;
+    TerI->hitTimeBias = 0.01f;
+    TerI->planeBias = 0.00001f;
+
+    ScanTerrain(1, 0, flags2Mask);
+
+    if (groundFlags[1] != 0 &&
+        NuFabs(vel->x) < minMove &&
+        NuFabs(vel->y) < minMove &&
+        NuFabs(vel->z) < minMove &&
+        platinrange == 0) {
+        NuScratchRelease();
+        TerrShapeAdjCnt = 0;
+        return;
+    }
+
+    groundFlags[0] = 0;
+    groundFlags[1] = 0;
+    steps = 4;
+    do {
+        int doImpact;
+
+        steps--;
+        DerotateMovementVector();
+        HitTerrain();
+        StorePlatImpact();
+
+        if (TerI->hitType > 0x10 &&
+            TerI->hitItem != -1 &&
+            CurTerr->items[TerI->hitItem].type == TER_ITEM_PLATFORM) {
+            doImpact = TerrainPlatformEmbedded(vel);
+        } else {
+            doImpact = 1;
+        }
+
+        if (doImpact) {
+            TerrainImpactNorm();
+            if (TerI->hitType != 0) {
+                ShadNorm = TerI->worldNorm;
+            }
+            TerrainImpact(pos, vel, (char *)groundFlags);
+        }
+    } while (TerI->hitType != 0 && steps > 0);
+
+    if (TerI->hitType != 0) {
+        pos->x = TerI->pos.x;
+        pos->y = TerI->pos.y - TerI->yOffset;
+        pos->z = TerI->pos.z;
+    }
+
+    NuScratchRelease();
+    TerrShapeAdjCnt = 0;
+}
+
+/* Clamps TerrShape->offset in the XZ frame defined by dir to [-size, size] along dir and
+ * [-0.2*size, 0.2*size] perpendicular to dir, adjusting pos by the clamped difference. */
+void TerrainSideClamp(NUVEC *dir, NUVEC *pos) {
+    float along;
+    float perp;
+
+    along = TerrShape->offset.x * dir->x + TerrShape->offset.z * dir->z;
+    perp = TerrShape->offset.x * dir->z - TerrShape->offset.z * dir->x;
+
+    if (along > TerrShape->size) {
+        along = TerrShape->size;
+    }
+    if (along < -TerrShape->size) {
+        along = -TerrShape->size;
+    }
+    if (perp > TerrShape->size * 0.2f) {
+        perp = TerrShape->size * 0.2f;
+    }
+    if (perp < -TerrShape->size * 0.2f) {
+        perp = -TerrShape->size * 0.2f;
+    }
+
+    pos->x -= (along * dir->x + perp * dir->z) - TerrShape->offset.x;
+    pos->z -= (along * dir->z - perp * dir->x) - TerrShape->offset.z;
+    TerrShape->offset.x = along * dir->x + perp * dir->z;
+    TerrShape->offset.z = along * dir->z - perp * dir->x;
+}
+
+/* Attempts a lateral sidestep using TerrShape when TerI hits a wall, edge, or vertex,
+ * sweeping horizontally until clear or TerrShapeAdjCnt expires, updating TerrShape->offset
+ * and clamping with TerrainSideClamp; returns 0 if stepped or 1 if skipped (guess). */
+int TerrShapeSideStep(NUVEC *pos, NUVEC *vel, char *flags) {
+    NUVEC dir;
+    NUVEC tmp;
+    char groundFlags[2];
+    int mode;
+
+    switch (TerI->hitType) {
+    case 0:
+        return 1;
+    case 2:
+    case 3:
+        if (TerI->worldNorm.y < 0.5f) {
+            mode = 0;
+        } else {
+            mode = 1;
+        }
+        break;
+    default:
+        if (TerI->worldNorm.y >= 0.707f || TerI->worldNorm.y < -0.8f) {
+            return 1;
+        }
+        mode = 0;
+        break;
+    }
+
+    dir.x = COS16(TerrShape->ang);
+    dir.y = 0.0f;
+    dir.z = -SIN16(TerrShape->ang);
+
+    TerI->startPos.x = TerI->pos.x;
+    TerI->startPos.y = TerI->pos.y;
+    TerI->startPos.z = TerI->pos.z;
+    TerI->startMove.x = TerI->move.x;
+    TerI->startMove.y = TerI->move.y;
+    TerI->startMove.z = TerI->move.z;
+    TerI->move.y = 0.0f;
+
+    if (mode == 1) {
+        TerI->move.x = TerI->hitNorm.x * TerrShape->size * 0.15f;
+        TerI->move.z = TerI->hitNorm.z * TerrShape->size * 0.15f;
+        TerrShape->offset.x += TerI->hitNorm.x * TerrShape->size * 0.05f;
+        TerrShape->offset.z += TerI->hitNorm.z * TerrShape->size * 0.05f;
+    } else {
+        float side;
+
+        side = dir.x * TerI->worldNorm.x + dir.z * TerI->worldNorm.z;
+        if (side == 0.0f) {
+            side = (TerrShape->offset.x * dir.x + TerrShape->offset.z * dir.z) / TerrShape->size;
+            if (side == 0.0f) {
+                return 1;
+            }
+        }
+
+        if (side < 0.0f) {
+            side = -NuFsqrt(-side);
+        } else {
+            side = NuFsqrt(side);
+        }
+
+        TerI->move.x = side * dir.x * TerrShape->size + TerrShape->offset.x;
+        TerI->move.z = side * dir.z * TerrShape->size + TerrShape->offset.z;
+    }
+
+    do {
+        DerotateMovementVector();
+        HitTerrain();
+        TerrainImpactNorm();
+        TerrainImpact(&tmp, &tmp, groundFlags);
+        TerrShapeAdjCnt--;
+    } while (TerrShapeAdjCnt > 0 && TerI->hitType != 0);
+
+    if (TerI->hitType == 0) {
+        TerI->pos.x += TerI->move.x;
+        TerI->pos.y += TerI->move.y;
+        TerI->pos.z += TerI->move.z;
+    }
+
+    TerrShape->offset.x += TerI->startPos.x - TerI->pos.x;
+    TerrShape->offset.z += TerI->startPos.z - TerI->pos.z;
+    TerI->hitType = 1;
+    TerI->move.x = TerI->startMove.x;
+    TerI->move.y = TerI->startMove.y;
+    TerI->move.z = TerI->startMove.z;
+    TerrainSideClamp(&dir, &TerI->pos);
+    return 0;
+}
+
+/* Finds the corner of an oriented cube (rotated from oldMtx to mtx) that moved forward along
+ * norm with the minimum projection onto norm, and writes its scaled world position into outPos (guess). */
+void CubeImpact(NUMTX *mtx, NUMTX *oldMtx, NUVEC *norm, NUVEC *outPos, float scale) {
+    NUVEC corners[8] = {
+        {  -1.0f,  -1.0f,  -1.0f },
+        {   1.0f,  -1.0f,  -1.0f },
+        {   1.0f,   1.0f,  -1.0f },
+        {  -1.0f,   1.0f,  -1.0f },
+        {  -1.0f,  -1.0f,   1.0f },
+        {   1.0f,  -1.0f,   1.0f },
+        {   1.0f,   1.0f,   1.0f },
+        {  -1.0f,   1.0f,   1.0f }
+    };
+    NUVEC4 cur[8];
+    NUVEC4 prev;
+    float minDot;
+    int bestIdx;
+    int i;
+
+    minDot = 10000.0f;
+    bestIdx = 0;
+
+    for (i = 0; i < 8; i++) {
+        float curDot;
+        float prevDot;
+
+        cur[i].x = corners[i].x;
+        cur[i].y = corners[i].y;
+        cur[i].z = corners[i].z;
+        cur[i].w = 0.0f;
+        NuVec4MtxTransformVU0(&prev, &cur[i], oldMtx);
+        NuVec4MtxTransformVU0(&cur[i], &cur[i], mtx);
+
+        curDot = cur[i].x * norm->x + cur[i].y * norm->y + cur[i].z * norm->z;
+        prevDot = prev.x * norm->x + prev.y * norm->y + prev.z * norm->z;
+        if (prevDot < curDot && curDot < minDot) {
+            bestIdx = i;
+            minDot = curDot;
+        }
+    }
+
+    outPos->x = mtx->_30 + cur[bestIdx].x * scale;
+    outPos->y = mtx->_31 + cur[bestIdx].y * scale;
+    outPos->z = mtx->_32 + cur[bestIdx].z * scale;
+}
+
+/* Deflects a forward step rotated by angle along the tracked wall normal when the object
+ * recently hit a wall, adds a wall push-out to vel, and scales upward vel->y by yScale (float/int parameter order is a guess). */
+void TerrainWallSideSlide(NUVEC *vel, char *groundFlags, int angle, float speed, float yScale) {
+    NUVEC tmp;
+
+    if (CurTerr == NULL) {
+        return;
+    }
+
+    CurTrackInfo = ScanTerrIdInline(groundFlags);
+    if (CurTrackInfo == NULL || CurTrackInfo->field0a == 0) {
+        return;
+    }
+
+    if (speed != 0.0f) {
+        tmp.x = 0.0f;
+        tmp.y = 0.0f;
+        tmp.z = speed;
+        NuVecRotateY(&tmp, &tmp, angle);
+        FullDeflectInline(&tmp, &CurTrackInfo->wallNorm);
+        tmp.x += CurTrackInfo->wallNorm.x * speed * 0.4f;
+        tmp.z += CurTrackInfo->wallNorm.z * speed * 0.4f;
+        vel->x += tmp.x;
+        vel->z += tmp.z;
+    }
+
+    if (vel->y > 0.0f) {
+        vel->y *= yScale;
+    }
+}
+
+/* Runs swept-ellipsoid (Y-scaled sphere) terrain collision for an object at pos moving by
+ * vel with radius and vertical scale yScale, handling platform tracking, sidestepping, and
+ * an optional downward floor-snap probe (float/int parameter order and snapDown/field32 roles are a guess). */
+void NewTerrainScaleY(NUVEC *pos, NUVEC *vel, unsigned char *groundFlags, int field32,
+                      float minMove, float radius, float yScale, int snapDown, int flags) {
+    int steps;
+
+    if (CurTerr == NULL) {
+        return;
+    }
+
+    if (PadRecPtr() >= 1329) {
+        TerrPoly = NULL;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+    PlatCrush = 0;
+    terrhitflags = 0;
+    CurTrackInfo = ScanTerrIdInline(groundFlags);
+    TerrOverRideScan = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYScaleSqr = yScale * yScale;
+    TerI->radiusSqr = radius * radius;
+    TerI->sphereYOffScale = yScale;
+    TerI->yOffset = radius;
+    TerI->sphereYScale = 1.0f / yScale;
+    TerI->invRadius = 1.0f / radius;
+    TerI->invSphereYScaleSqr = TerI->sphereYScale * TerI->sphereYScale;
+    TerI->field32 = field32;
+    TerI->trackId = (char *)groundFlags;
+    TerI->startPos.x = TerI->pos.x = pos->x;
+    TerI->startPos.y = TerI->pos.y = pos->y + radius * yScale;
+    TerI->startPos.z = TerI->pos.z = pos->z;
+    TerI->startMove.x = TerI->move.x = vel->x;
+    TerI->startMove.y = TerI->move.y = vel->y;
+    TerI->startMove.z = TerI->move.z = vel->z;
+    TerI->field34 = minMove;
+    TerI->scanMode = 0;
+    TerI->hitTimeBias = 0.005f;
+    TerI->planeBias = 0.000005f;
+
+    ScanTerrain(1, 0, flags ? 0x40 : 0);
+
+    if (groundFlags[1] != 0 &&
+        NuFabs(vel->x) < minMove &&
+        NuFabs(vel->y) < minMove &&
+        NuFabs(vel->z) < minMove &&
+        platinrange == 0) {
+        NuScratchRelease();
+        terrhitflags |= 2;
+        TerrShapeAdjCnt = 0;
+        ShadNorm.x = 0.0f;
+        ShadNorm.y = 1.0f;
+        ShadNorm.z = 0.0f;
+        return;
+    }
+
+    TerI->pos.y *= TerI->sphereYScale;
+    TerI->move.y *= TerI->sphereYScale;
+    groundFlags[0] = 0;
+    groundFlags[1] = 0;
+
+    if (PadRecPtr() >= 895) {
+        steps = PlatformChecks(5, vel);
+    } else {
+        steps = PlatformChecks(5, vel);
+    }
+
+    do {
+        int doImpact;
+
+        DerotateMovementVector();
+        HitTerrain();
+        StorePlatImpact();
+
+        if (TerI->hitType > 0x10 &&
+            TerI->hitItem != -1 &&
+            CurTerr->items[TerI->hitItem].type == TER_ITEM_PLATFORM) {
+            steps--;
+            doImpact = TerrainPlatformEmbedded(vel);
+        } else {
+            doImpact = 1;
+        }
+
+        if (doImpact) {
+            steps--;
+            TerrainImpactNorm();
+            if (TerI->hitType != 0 && TerI->hitItem >= 0) {
+                float wallThresh;
+
+                ShadNorm = TerI->worldNorm;
+                if (TerI->hitPoly != NULL) {
+                    wallThresh = TerI->hitNorm.x * TerI->hitPoly->norm[0].x +
+                                 TerI->hitNorm.y * TerI->hitPoly->norm[0].y +
+                                 TerI->hitNorm.z * TerI->hitPoly->norm[0].z;
+                } else {
+                    wallThresh = 0.707f;
+                }
+
+                if (CurTerr->items[TerI->hitItem].type == TER_ITEM_PLATFORM) {
+                    if ((TerI->hitType & 0xf) >= 2 && wallThresh < 0.95f) {
+                        wallThresh = 0.98f;
+                        if ((TerI->hitPoly->flags3 & 0x7c) == 4) {
+                            TerI->pos.x += TerI->hitNorm.x * 0.001f;
+                            TerI->pos.z += TerI->hitNorm.z * 0.001f;
+                            wallThresh = 1.1f;
+                        }
+                    } else {
+                        wallThresh = 0.707f;
+                    }
+                } else {
+                    wallThresh = -1.1f;
+                    if (TerI->wallHit != 0) {
+                        wallThresh = 1.1f;
+                    }
+                }
+
+                if (wallover != 0.0f) {
+                    wallThresh = wallover;
+                }
+
+                if (TerI->worldNorm.y >= wallThresh &&
+                    CurTerr->items[TerI->hitItem].type == TER_ITEM_PLATFORM) {
+                    CurTerr->platforms[CurTerr->items[TerI->hitItem].instId].flag1 = 1;
+                }
+            }
+
+            if (TerrShapeAdjCnt != 0) {
+                if (TerrShapeSideStep(pos, vel, (char *)groundFlags) != 0) {
+                    TerrainImpact(pos, vel, (char *)groundFlags);
+                }
+            } else {
+                TerrainImpact(pos, vel, (char *)groundFlags);
+            }
+        }
+    } while (TerI->hitType != 0 &&
+             steps > 0 &&
+             TerI->hitNorm.x * TerI->hitNorm.x +
+             TerI->hitNorm.y * TerI->hitNorm.y +
+             TerI->hitNorm.z * TerI->hitNorm.z <= 1.5f);
+
+    if (TerI->hitType != 0) {
+        pos->x = TerI->pos.x;
+        pos->y = TerI->pos.y * TerI->sphereYOffScale - TerI->yOffset * TerI->sphereYOffScale;
+        pos->z = TerI->pos.z;
+    } else if (steps >= 4 && groundFlags[0] == 0 && groundFlags[1] == 0 && snapDown != 0) {
+        TerI->pos.x = pos->x;
+        TerI->pos.y = pos->y * TerI->sphereYScale + TerI->yOffset + 0.003f;
+        TerI->pos.z = pos->z;
+        TerI->move.x = 0.0f;
+        TerI->move.y = -0.007f;
+        TerI->move.z = 0.0f;
+        DerotateMovementVector();
+        HitTerrain();
+
+        if (TerI->hitType != 0) {
+            TerrainImpactNorm();
+            ShadNorm = TerI->worldNorm;
+            TerI->startMove.x = vel->x;
+            TerI->startMove.y = vel->y;
+            TerI->startMove.z = vel->z;
+            TerrainImpact(pos, vel, (char *)groundFlags);
+            pos->x = TerI->pos.x;
+            pos->y = TerI->pos.y * TerI->sphereYOffScale - TerI->yOffset * TerI->sphereYOffScale;
+            pos->z = TerI->pos.z;
+            vel->x = TerI->startMove.x;
+            vel->y = TerI->startMove.y;
+            vel->z = TerI->startMove.z;
+        }
+    }
+
+    NuScratchRelease();
+    TerrShapeAdjCnt = 0;
+}
+
+/* Casts a sphere of radius along ray from start against static terrain and platforms,
+ * shortening ray to the hit point, recording ShadNorm on impact, and returning TerI->hitType. */
+int NewRayCast(NUVEC *start, NUVEC *ray, float radius, int flags) {
+    int flags2Mask;
+
+    if (CurTerr == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerrOverRideScan = NULL;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = 0.01f;
+    TerI->planeBias = 0.00001f;
+
+    if (flags != 0) {
+        flags2Mask = 0x40;
+    } else {
+        flags2Mask = 0;
+    }
+    ScanTerrain(1, 0, flags2Mask);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Writes the world-space endpoints of the hit polygon edge into v0 and v1 when the last
+ * collision in TerI was an edge hit ((TerI->hitType & 0xf) == 2). */
+void TerrainPolyEdge(NUVEC *v0, NUVEC *v1) {
+    if ((TerI->hitType & 0xf) == 2) {
+        switch (TerI->hitEdge) {
+        case 1:
+            v0->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[0].x;
+            v0->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[0].y;
+            v0->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[0].z;
+            v1->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[1].x;
+            v1->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[1].y;
+            v1->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[1].z;
+            break;
+        case 2:
+            v0->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[1].x;
+            v0->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[1].y;
+            v0->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[1].z;
+            v1->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[2].x;
+            v1->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[2].y;
+            v1->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[2].z;
+            break;
+        case 3:
+            v0->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[2].x;
+            v0->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[2].y;
+            v0->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[2].z;
+            v1->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[0].x;
+            v1->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[0].y;
+            v1->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[0].z;
+            break;
+        case 4:
+            v0->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[1].x;
+            v0->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[1].y;
+            v0->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[1].z;
+            v1->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[3].x;
+            v1->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[3].y;
+            v1->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[3].z;
+            break;
+        case 5:
+            v0->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[3].x;
+            v0->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[3].y;
+            v0->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[3].z;
+            v1->x = CurTerr->items[TerI->hitItem].pos.x + TerI->hitPoly->v[2].x;
+            v1->y = CurTerr->items[TerI->hitItem].pos.y + TerI->hitPoly->v[2].y;
+            v1->z = CurTerr->items[TerI->hitItem].pos.z + TerI->hitPoly->v[2].z;
+            break;
+        }
+    }
+}
+
+/* Casts a sphere of radius along ray from start against static terrain filtered by extra mask
+ * (excluding platforms), shortening ray and recording ShadNorm on impact (float/int parameter order is a guess). */
+int NewRayCastMask(NUVEC *start, NUVEC *ray, float radius, int mask, int flags) {
+    int flags2Mask;
+
+    if (CurTerr == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerrOverRideScan = NULL;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = 0.01f;
+    TerI->planeBias = 0.00001f;
+
+    if (flags != 0) {
+        flags2Mask = 0x40;
+    } else {
+        flags2Mask = 0;
+    }
+    ScanTerrain(0, mask, flags2Mask);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Casts a sphere of radius along ray from start with caller-specified platform scanning and
+ * hitTimeBias/planeBias tolerances, shortening ray and recording ShadNorm on impact (float/int parameter order is a guess). */
+int NewRayCastSet(NUVEC *start, NUVEC *ray, float radius, int scanPlats, int flags,
+                  float hitTimeBias, float planeBias) {
+    int flags2Mask;
+
+    if (CurTerr == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerrOverRideScan = NULL;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = hitTimeBias;
+    TerI->planeBias = planeBias;
+
+    if (flags != 0) {
+        flags2Mask = 0x40;
+    } else {
+        flags2Mask = 0;
+    }
+    ScanTerrain(scanPlats, 0, flags2Mask);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Casts a sphere of radius along ray from start with caller-specified platform scanning,
+ * polygon extra mask, and hitTimeBias/planeBias tolerances (float/int parameter order is a guess). */
+int NewRayCastSetMask(NUVEC *start, NUVEC *ray, float radius, int scanPlats, int mask,
+                      int flags, float hitTimeBias, float planeBias) {
+    int flags2Mask;
+
+    if (CurTerr == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = hitTimeBias;
+    TerI->planeBias = planeBias;
+
+    if (flags != 0) {
+        flags2Mask = 0x40;
+    } else {
+        flags2Mask = 0;
+    }
+    ScanTerrain(scanPlats, mask, flags2Mask);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Duplicates an existing platform instance matching instId into a free platform slot
+ * bound to mtx, copying its terrain item and flag0, and returns the new platform index or -1. */
+int NewPlatInst(NUMTX *mtx, int instId) {
+    int i;
+    int platIdx;
+    int srcIdx;
+
+    if (CurTerr->numGridEntries >= 4096 || CurTerr->numTerr >= 2048 || mtx == NULL) {
+        return -1;
+    }
+
+    platIdx = -1;
+    for (i = 0; i < 180; i++) {
+        if (CurTerr->platforms[i].mtx == NULL) {
+            platIdx = i;
+            break;
+        }
+    }
+    if (platIdx == -1) {
+        return -1;
+    }
+
+    srcIdx = -1;
+    for (i = 0; i < 180; i++) {
+        if (CurTerr->platforms[i].mtx != NULL && CurTerr->platforms[i].instId == instId) {
+            srcIdx = i;
+            break;
+        }
+    }
+    if (srcIdx == -1) {
+        return -1;
+    }
+
+    CurTerr->items[CurTerr->numTerr] = CurTerr->items[CurTerr->platforms[srcIdx].terrIdx];
+    CurTerr->items[CurTerr->numTerr].instId = platIdx;
+    CurTerr->items[CurTerr->numTerr].type = TER_ITEM_PLATFORM;
+    CurTerr->platforms[platIdx].terrIdx = CurTerr->numTerr;
+    CurTerr->platforms[platIdx].instId = instId;
+    CurTerr->platforms[platIdx].mtx = mtx;
+    CurTerr->platforms[platIdx].instFlags = NULL;
+    CurTerr->platforms[platIdx].flag0 = CurTerr->platforms[srcIdx].flag0;
+    CurTerr->gridIndices[CurTerr->numGridEntries++] = CurTerr->numTerr;
+    CurTerr->platforms[platIdx].field54 = 0.0f;
+    CurTerr->platforms[platIdx].field58 = 0.0f;
+    CurTerr->platforms[platIdx].field5c = 0.0f;
+    CurTerr->platforms[platIdx].field64 = 0.0f;
+    CurTerr->platforms[platIdx].field60 = 0.0f;
+    CurTerr->numTerr++;
+    CurTerr->cells[256].count++;
+
+    return platIdx;
+}
+
+/* Instantiates a pickup terrain entry by pickupId into a free platform slot bound to mtx,
+ * initializing its position from mtx and bounce state, and returns the platform index or -1. */
+int NewPlatPickupInst(NUMTX *mtx, int pickupId) {
+    TerItem *item;
+    int i;
+    int platIdx;
+
+    if (CurTerr == NULL || CurTerr->numGridEntries >= 4096 || CurTerr->numTerr >= 2048 ||
+        mtx == NULL || PickupTerr->idMap[pickupId] == -1) {
+        return -1;
+    }
+
+    platIdx = -1;
+    for (i = 0; i < 180; i++) {
+        if (CurTerr->platforms[i].mtx == NULL) {
+            platIdx = i;
+            break;
+        }
+    }
+    if (platIdx == -1) {
+        return -1;
+    }
+
+    item = &CurTerr->items[CurTerr->numTerr];
+    *item = PickupTerr->items[PickupTerr->idMap[pickupId]];
+    item->instId = platIdx;
+    item->type = TER_ITEM_PLATFORM;
+    CurTerr->platforms[platIdx].mtx = mtx;
+    CurTerr->platforms[platIdx].flag0 = 0;
+    CurTerr->platforms[platIdx].instFlags = NULL;
+    item->pos.x = mtx->_30;
+    item->pos.y = mtx->_31;
+    item->pos.z = mtx->_32;
+    CurTerr->platforms[platIdx].terrIdx = CurTerr->numTerr;
+    CurTerr->platforms[platIdx].instId = 0;
+    CurTerr->gridIndices[CurTerr->numGridEntries++] = CurTerr->numTerr;
+    CurTerr->platforms[platIdx].field54 = 0.0f;
+    CurTerr->platforms[platIdx].field58 = 0.0f;
+    CurTerr->platforms[platIdx].field5c = 0.0f;
+    CurTerr->platforms[platIdx].field64 = 0.0f;
+    CurTerr->platforms[platIdx].field60 = 0.0f;
+    CurTerr->platforms[platIdx].flag1 = 0;
+    CurTerr->numTerr++;
+    CurTerr->cells[256].count++;
+
+    return platIdx;
+}
+
+/* Removes a platform instance by index, compacting CurTerr->items and the platform grid list
+ * by moving the last terrain item into its slot; returns 1 if removed or 0 if invalid/inactive. */
+int DeletePlatinst(int id) {
+    int i;
+    int gridIdx;
+
+    if (id < 0 || id >= 180 || CurTerr->platforms[id].mtx == NULL) {
+        return 0;
+    }
+
+    CurTerr->numTerr--;
+    CurTerr->numGridEntries--;
+    CurTerr->platforms[CurTerr->items[CurTerr->numTerr].instId].terrIdx =
+        CurTerr->platforms[id].terrIdx;
+    CurTerr->items[CurTerr->platforms[id].terrIdx] = CurTerr->items[CurTerr->numTerr];
+    CurTerr->items[CurTerr->numTerr].type = TER_ITEM_NONE;
+    CurTerr->platforms[id].mtx = NULL;
+
+    for (i = 0, gridIdx = CurTerr->cells[256].start; i < CurTerr->cells[256].count; i++, gridIdx++) {
+        if (CurTerr->gridIndices[gridIdx] == CurTerr->numTerr) {
+            CurTerr->gridIndices[gridIdx] = CurTerr->gridIndices[CurTerr->numGridEntries];
+            break;
+        }
+    }
+
+    CurTerr->cells[256].count--;
+    return 1;
+}
+
+/* Scans static terrain, platforms (when scanPlats is set), and wall splines overlapping the
+ * swept box from pos along move padded by radius into TempStack, advancing TempStackPtr and
+ * returning the scan handle or NULL if TempStack lacks room (float/int parameter order is a guess). */
+TerScanSlot *NewScanHandelFull(NUVEC *pos, NUVEC *move, float radius, int scanPlats, int mask) {
+    NUVEC4 *v;
+    TerScanSlot *start;
+    TerScanSlot *outHdr;
+    TerScanSlot *outPtr;
+    TerScanSlot *outEnd;
+    float range;
+    float maxX;
+    float minX;
+    float maxY;
+    float minY;
+    float maxZ;
+    float minZ;
+    float relMaxX;
+    float relMinX;
+    float relMaxY;
+    float relMinY;
+    float relMaxZ;
+    float relMinZ;
+    int scaleIdx;
+    int i;
+    int j;
+    int outCount;
+    int polyCount;
+    short *gridPtr;
+    TerItem *item;
+    TerGroup *group;
+    TerPoly *poly;
+    TerWallSpline *spline;
+
+    start = TempStackPtr;
+    ScaleTerrain = ScaleTerrainT1;
+    outHdr = start;
+    outPtr = outHdr + 1;
+    outEnd = outHdr + 509;
+    if (outPtr > &TempStack[TEMP_STACK_SIZE - 100]) {
+        return NULL;
+    }
+    if (outEnd > &TempStack[TEMP_STACK_SIZE]) {
+        outEnd = &TempStack[TEMP_STACK_SIZE];
+    }
+
+    outCount = 0;
+    /* Reserve one aligned NUVEC4 before v so v[-1] holds norm[0] adjacent to v[0..2]. */
+    v = (NUVEC4 *)NU_ALIGN16((unsigned int)NuScratchAlloc32(0xd0) + sizeof(NUVEC4));
+    platinrange = 0;
+
+    if (move->x > 0.0f) {
+        minX = pos->x - 0.02f - radius;
+        maxX = pos->x + move->x + 0.02f + radius;
+    } else {
+        maxX = pos->x + 0.02f + radius;
+        minX = pos->x + move->x - 0.02f - radius;
+    }
+
+    if (move->y > 0.0f) {
+        minY = pos->y - 0.02f - radius;
+        maxY = pos->y + move->y + 0.02f + radius;
+    } else {
+        maxY = pos->y + 0.02f + radius;
+        minY = pos->y + move->y - 0.02f - radius;
+    }
+
+    if (move->z > 0.0f) {
+        minZ = pos->z - 0.02f - radius;
+        maxZ = pos->z + move->z + 0.02f + radius;
+    } else {
+        maxZ = pos->z + 0.02f + radius;
+        minZ = pos->z + move->z - 0.02f - radius;
+    }
+
+    range = (minX - maxX) * (minX - maxX) +
+            (minY - maxY) * (minY - maxY) +
+            (minZ - maxZ) * (minZ - maxZ);
+    range += 1.02f;
+
+    for (i = 0; i < CurTerr->numCells; i++) {
+        if (CurTerr->cells[i].minX <= maxX &&
+            CurTerr->cells[i].minZ <= maxZ &&
+            CurTerr->cells[i].maxX >= minX &&
+            CurTerr->cells[i].maxZ >= minZ) {
+            gridPtr = &CurTerr->gridIndices[CurTerr->cells[i].start];
+            for (j = 0; j < CurTerr->cells[i].count; j++, gridPtr++) {
+                item = &CurTerr->items[*gridPtr];
+
+                if (item->min.x <= maxX && item->min.y <= maxY && item->min.z <= maxZ &&
+                    item->max.x >= minX && item->max.y > minY && item->max.z > minZ &&
+                    item->type != TER_ITEM_NONE) {
+                    group = (TerGroup *)item->data;
+
+                    relMinX = minX - item->pos.x;
+                    relMinY = minY - item->pos.y;
+                    relMinZ = minZ - item->pos.z;
+                    relMaxX = maxX - item->pos.x;
+                    relMaxY = maxY - item->pos.y;
+                    relMaxZ = maxZ - item->pos.z;
+
+                    while (group->id >= 0) {
+                        polyCount = group->numPolys;
+                        poly = (TerPoly *)(group + 1);
+
+                        if (group->minX <= relMaxX && group->maxX > relMinX &&
+                            group->minZ <= relMaxZ && group->maxZ > relMinZ) {
+                            while (polyCount > 0) {
+                                if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                                    poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                                    poly->minY <= relMaxY && poly->maxY > relMinY &&
+                                    outPtr < outEnd &&
+                                    (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                                    outPtr->poly = poly;
+                                    outCount++;
+                                    outPtr++;
+                                }
+                                poly++;
+                                polyCount--;
+                            }
+                            group = (TerGroup *)poly;
+                        } else {
+                            group = (TerGroup *)(poly + polyCount);
+                        }
+                    }
+
+                    if (outCount != 0) {
+                        outHdr->hdr.count = outCount;
+                        outHdr->hdr.itemIdx = *gridPtr;
+                        outCount = 0;
+                        outHdr = outPtr;
+                        outPtr = outHdr + 1;
+                    }
+                }
+            }
+        }
+    }
+
+    TerI->platScanStart = outHdr;
+    i = 256;
+    maxZ += 0.05f;
+    minX -= 0.05f;
+    maxX += 0.05f;
+    minY -= 0.05f;
+    maxY += 0.05f;
+    minZ -= 0.05f;
+
+    if (scanPlats) {
+        gridPtr = &CurTerr->gridIndices[CurTerr->cells[i].start];
+        scaleIdx = 0;
+        for (j = 0; j < CurTerr->cells[i].count; j++, gridPtr++) {
+            item = &CurTerr->items[*gridPtr];
+
+            if (CurTerr->platforms[item->instId].mtx != NULL) {
+                if (CurTerr->platforms[item->instId].mtx->_30 > CurTerr->platforms[item->instId].oldMtx._30) {
+                    relMinX = minX - item->pos.x;
+                    relMaxX = maxX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+                } else {
+                    relMaxX = maxX - item->pos.x;
+                    relMinX = minX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+                }
+                if (CurTerr->platforms[item->instId].mtx->_31 > CurTerr->platforms[item->instId].oldMtx._31) {
+                    relMinY = minY - item->pos.y;
+                    relMaxY = maxY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+                } else {
+                    relMaxY = maxY - item->pos.y;
+                    relMinY = minY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+                }
+                if (CurTerr->platforms[item->instId].mtx->_32 > CurTerr->platforms[item->instId].oldMtx._32) {
+                    relMinZ = minZ - item->pos.z;
+                    relMaxZ = maxZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+                } else {
+                    relMaxZ = maxZ - item->pos.z;
+                    relMinZ = minZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+                }
+            } else {
+                relMaxX = maxX - item->pos.x;
+                relMinX = minX - item->pos.x;
+                relMaxY = maxY - item->pos.y;
+                relMinY = minY - item->pos.y;
+                relMaxZ = maxZ - item->pos.z;
+                relMinZ = minZ - item->pos.z;
+            }
+
+            if (!CurTerr->platforms[item->instId].flag0) {
+                if (item->min.x <= relMaxX && item->min.y <= relMaxY && item->min.z <= relMaxZ &&
+                    item->max.x >= relMinX && item->max.y > relMinY && item->max.z > relMinZ &&
+                    item->type != TER_ITEM_NONE) {
+                    group = (TerGroup *)item->data;
+
+                    while (group->id >= 0) {
+                        polyCount = group->numPolys;
+                        poly = (TerPoly *)(group + 1);
+
+                        if (group->minX <= relMaxX && group->maxX > relMinX &&
+                            group->minZ <= relMaxZ && group->maxZ > relMinZ) {
+                            while (polyCount > 0) {
+                                if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                                    poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                                    poly->minY <= relMaxY && poly->maxY > relMinY) {
+                                    platinrange = 1;
+                                    if (outPtr < outEnd &&
+                                        (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                                        outPtr->poly = poly;
+                                        outCount++;
+                                        outPtr++;
+                                    }
+                                }
+                                poly++;
+                                polyCount--;
+                            }
+                            group = (TerGroup *)poly;
+                        } else {
+                            group = (TerGroup *)(poly + polyCount);
+                        }
+                    }
+                }
+            } else {
+                float dx = (maxX + minX) * 0.5f - item->pos.x;
+                float dy = ((maxY + minY) * 0.5f - item->pos.y) * TerI->sphereYScale;
+                float dz = (maxZ + minZ) * 0.5f - item->pos.z;
+                float distSqr = dx * dx + dy * dy + dz * dz;
+
+                if (item->type != TER_ITEM_NONE && distSqr < item->radiusSqr + range) {
+                    group = (TerGroup *)item->data;
+
+                    while (group->id >= 0) {
+                        polyCount = group->numPolys;
+                        poly = (TerPoly *)(group + 1);
+
+                        while (polyCount > 0) {
+                            platinrange = 1;
+                            if (outPtr < outEnd &&
+                                (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                                v[-1].x = poly->norm[0].x;
+                                v[-1].y = poly->norm[0].y;
+                                v[-1].z = poly->norm[0].z;
+                                v[-1].w = 0.0f;
+
+                                v[0].x = poly->v[0].x;
+                                v[0].y = poly->v[0].y;
+                                v[0].z = poly->v[0].z;
+                                v[0].w = 0.0f;
+
+                                v[1].x = poly->v[1].x;
+                                v[1].y = poly->v[1].y;
+                                v[1].z = poly->v[1].z;
+                                v[1].w = 0.0f;
+
+                                v[2].x = poly->v[2].x;
+                                v[2].y = poly->v[2].y;
+                                v[2].z = poly->v[2].z;
+                                v[2].w = 0.0f;
+
+                                NuVec4MtxTransformVU0x4(&v[-1], &v[-1], CurTerr->platforms[item->instId].mtx);
+
+                                if (poly->norm[1].y < 65535.0f) {
+                                    v[3].x = poly->v[3].x;
+                                    v[3].y = poly->v[3].y;
+                                    v[3].z = poly->v[3].z;
+                                    v[3].w = 0.0f;
+
+                                    v[4].x = poly->norm[1].x;
+                                    v[4].y = poly->norm[1].y;
+                                    v[4].z = poly->norm[1].z;
+                                    v[4].w = 0.0f;
+
+                                    NuVec4MtxTransformVU0x2(&v[3], &v[3], CurTerr->platforms[item->instId].mtx);
+                                } else {
+                                    v[3] = v[2];
+                                }
+
+                                if ((v[0].x > relMinX || v[1].x > relMinX || v[2].x > relMinX || v[3].x > relMinX) &&
+                                    (v[0].x < relMaxX || v[1].x < relMaxX || v[2].x < relMaxX || v[3].x < relMaxX) &&
+                                    (v[0].z > relMinZ || v[1].z > relMinZ || v[2].z > relMinZ || v[3].z > relMinZ) &&
+                                    (v[0].z < relMaxZ || v[1].z < relMaxZ || v[2].z < relMaxZ || v[3].z < relMaxZ)) {
+                                    float invLen;
+
+                                    *(int *)&ScaleTerrain[scaleIdx].surface = *(int *)&poly->surface;
+
+                                    ScaleTerrain[scaleIdx].v[0].x = v[0].x;
+                                    ScaleTerrain[scaleIdx].v[0].z = v[0].z;
+                                    ScaleTerrain[scaleIdx].v[0].y = v[0].y;
+
+                                    ScaleTerrain[scaleIdx].v[1].x = v[1].x;
+                                    ScaleTerrain[scaleIdx].v[1].z = v[1].z;
+                                    ScaleTerrain[scaleIdx].v[1].y = v[1].y;
+
+                                    ScaleTerrain[scaleIdx].v[2].x = v[2].x;
+                                    ScaleTerrain[scaleIdx].v[2].z = v[2].z;
+                                    ScaleTerrain[scaleIdx].v[2].y = v[2].y;
+
+                                    if (poly->norm[1].y < 65535.0f) {
+                                        ScaleTerrain[scaleIdx].v[3].x = v[3].x;
+                                        ScaleTerrain[scaleIdx].v[3].z = v[3].z;
+                                        ScaleTerrain[scaleIdx].v[3].y = v[3].y;
+
+                                        invLen = 1.0f / NuFsqrt(v[4].x * v[4].x + v[4].y * v[4].y + v[4].z * v[4].z);
+                                        ScaleTerrain[scaleIdx].norm[1].x = v[4].x * invLen;
+                                        ScaleTerrain[scaleIdx].norm[1].y = v[4].y * invLen;
+                                        ScaleTerrain[scaleIdx].norm[1].z = v[4].z * invLen;
+                                    } else {
+                                        ScaleTerrain[scaleIdx].norm[1].y = 65536.0f;
+                                    }
+
+                                    invLen = 1.0f / NuFsqrt(v[-1].x * v[-1].x + v[-1].y * v[-1].y + v[-1].z * v[-1].z);
+                                    ScaleTerrain[scaleIdx].norm[0].x = v[-1].x * invLen;
+                                    ScaleTerrain[scaleIdx].norm[0].y = v[-1].y * invLen;
+                                    ScaleTerrain[scaleIdx].norm[0].z = v[-1].z * invLen;
+
+                                    outPtr->poly = &ScaleTerrain[scaleIdx];
+                                    outCount++;
+                                    outPtr++;
+                                    scaleIdx++;
+                                }
+                            }
+                            poly++;
+                            polyCount--;
+                        }
+                        group = (TerGroup *)poly;
+                    }
+                }
+            }
+
+            if (outCount != 0) {
+                outHdr->hdr.count = outCount;
+                outHdr->hdr.itemIdx = *gridPtr;
+                outCount = 0;
+                outHdr = outPtr;
+                outPtr = outHdr + 1;
+            }
+        }
+    }
+
+    outHdr->hdr.count = 0;
+    outHdr->hdr.itemIdx = 0;
+    outPtr = outHdr + 1;
+    maxZ += 0.02f;
+    minX -= 0.02f;
+    minZ -= 0.02f;
+    maxX += 0.02f;
+
+    spline = (TerWallSpline *)CurTerr->wallSplines;
+    while (spline != NULL) {
+        for (i = 0; i < spline->count; i += 16) {
+            int endIdx;
+
+            if (spline->pts[i].y == 2147483648.0f) {
+                endIdx = spline->count;
+            } else if (spline->pts[i + 1].y >= minX &&
+                       spline->pts[i].y <= maxX &&
+                       spline->pts[i + 3].y >= minZ &&
+                       spline->pts[i + 2].y <= maxZ) {
+                endIdx = MIN(i + 16, spline->count);
+            } else {
+                endIdx = 0;
+            }
+
+            for (j = i; j < endIdx; j++) {
+                if (((spline->pts[j].x >= minX && spline->pts[j + 1].x <= maxX) ||
+                     (spline->pts[j + 1].x >= minX && spline->pts[j].x <= maxX)) &&
+                    ((spline->pts[j].z >= minZ && spline->pts[j + 1].z <= maxZ) ||
+                     (spline->pts[j + 1].z >= minZ && spline->pts[j].z <= maxZ))) {
+                    if (WallSplCount < 64) {
+                        outPtr->vec = &spline->pts[j];
+                        outPtr++;
+                    }
+                }
+            }
+        }
+        spline = ((TerWallSpline **)spline)[-1];
+    }
+
+    outHdr = outPtr;
+    outHdr->hdr.count = 0;
+    outHdr->hdr.itemIdx = 0;
+    TempStackPtr = outHdr + 1;
+    NuScratchRelease();
+    return start;
+}
+
+/* Filters an existing scan handle (polygons and wall splines) to a smaller swept box from
+ * pos along move padded by radius into TempStack, advancing TempStackPtr and returning the
+ * new scan handle or NULL if scan is NULL or TempStack lacks room (float/int parameter order is a guess). */
+TerScanSlot *NewScanHandelSubset(TerScanSlot *scan, NUVEC *pos, NUVEC *move, float radius, int mask) {
+    TerScanSlot *start;
+    TerScanSlot *outHdr;
+    TerScanSlot *outPtr;
+    TerScanSlot *outEnd;
+    TerScanSlot *scanPtr;
+    float range;
+    float maxX;
+    float minX;
+    float maxY;
+    float minY;
+    float maxZ;
+    float minZ;
+    float relMaxX;
+    float relMinX;
+    float relMaxY;
+    float relMinY;
+    float relMaxZ;
+    float relMinZ;
+    int outCount;
+    TerItem *item;
+    TerPoly **polyPtr;
+    TerPoly *poly;
+
+    if (scan == NULL) {
+        return NULL;
+    }
+
+    start = TempStackPtr;
+    outHdr = start;
+    outPtr = outHdr + 1;
+    outEnd = outHdr + 509;
+    if (outPtr > &TempStack[TEMP_STACK_SIZE - 100]) {
+        return NULL;
+    }
+    if (outEnd > &TempStack[TEMP_STACK_SIZE]) {
+        outEnd = &TempStack[TEMP_STACK_SIZE];
+    }
+
+    if (move->x > 0.0f) {
+        minX = pos->x - 0.02f - radius;
+        maxX = pos->x + move->x + 0.02f + radius;
+    } else {
+        maxX = pos->x + 0.02f + radius;
+        minX = pos->x + move->x - 0.02f - radius;
+    }
+
+    if (move->y > 0.0f) {
+        minY = pos->y - 0.02f - radius;
+        maxY = pos->y + move->y + 0.02f + radius;
+    } else {
+        maxY = pos->y + 0.02f + radius;
+        minY = pos->y + move->y - 0.02f - radius;
+    }
+
+    if (move->z > 0.0f) {
+        minZ = pos->z - 0.02f - radius;
+        maxZ = pos->z + move->z + 0.02f + radius;
+    } else {
+        maxZ = pos->z + 0.02f + radius;
+        minZ = pos->z + move->z - 0.02f - radius;
+    }
+
+    range = (minX - maxX) * (minX - maxX) +
+            (minY - maxY) * (minY - maxY) +
+            (minZ - maxZ) * (minZ - maxZ);
+    range += 1.02f;
+
+    scanPtr = scan;
+    outCount = 0;
+
+    while (scanPtr->hdr.count > 0) {
+        int itemIdx = scanPtr->hdr.itemIdx;
+
+        item = &CurTerr->items[itemIdx];
+
+        if (item->type == TER_ITEM_PLATFORM && CurTerr->platforms[item->instId].mtx != NULL) {
+            if (CurTerr->platforms[item->instId].mtx->_30 > CurTerr->platforms[item->instId].oldMtx._30) {
+                relMinX = minX - item->pos.x;
+                relMaxX = maxX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+            } else {
+                relMinX = minX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+                relMaxX = maxX - item->pos.x;
+            }
+            if (CurTerr->platforms[item->instId].mtx->_31 > CurTerr->platforms[item->instId].oldMtx._31) {
+                relMinY = minY - item->pos.y;
+                relMaxY = maxY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+            } else {
+                relMinY = minY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+                relMaxY = maxY - item->pos.y;
+            }
+            if (CurTerr->platforms[item->instId].mtx->_32 > CurTerr->platforms[item->instId].oldMtx._32) {
+                relMinZ = minZ - item->pos.z;
+                relMaxZ = maxZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+            } else {
+                relMinZ = minZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+                relMaxZ = maxZ - item->pos.z;
+            }
+
+            if (!CurTerr->platforms[item->instId].flag0) {
+                if (item->min.x <= relMaxX && item->min.y <= relMaxY && item->min.z <= relMaxZ &&
+                    item->max.x >= relMinX && item->max.y > relMinY && item->max.z > relMinZ) {
+                    int polyCount = scanPtr->hdr.count;
+
+                    polyPtr = (TerPoly **)(scanPtr + 1);
+                    while (polyCount > 0) {
+                        poly = *polyPtr;
+                        if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                            poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                            poly->minY <= relMaxY && poly->maxY > relMinY &&
+                            outPtr < outEnd &&
+                            (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                            outPtr->poly = poly;
+                            outCount++;
+                            outPtr++;
+                        }
+                        polyPtr++;
+                        polyCount--;
+                    }
+                } else {
+                    polyPtr = (TerPoly **)(scanPtr + 1) + scanPtr->hdr.count;
+                }
+            } else {
+                float dx = (maxX + minX) * 0.5f - item->pos.x;
+                float dy = ((maxY + minY) * 0.5f - item->pos.y) * TerI->sphereYScale;
+                float dz = (maxZ + minZ) * 0.5f - item->pos.z;
+                float distSqr = dx * dx + dy * dy + dz * dz;
+
+                if (distSqr < item->radiusSqr + range) {
+                    int polyCount = scanPtr->hdr.count;
+
+                    polyPtr = (TerPoly **)(scanPtr + 1);
+                    while (polyCount > 0) {
+                        if (outPtr < outEnd &&
+                            ((*polyPtr)->extra == 0 || ((*polyPtr)->extra & mask) != 0)) {
+                            if (((*polyPtr)->v[0].x > relMinX || (*polyPtr)->v[1].x > relMinX || (*polyPtr)->v[2].x > relMinX || (*polyPtr)->v[3].x > relMinX) &&
+                                ((*polyPtr)->v[0].x < relMaxX || (*polyPtr)->v[1].x < relMaxX || (*polyPtr)->v[2].x < relMaxX || (*polyPtr)->v[3].x < relMaxX) &&
+                                ((*polyPtr)->v[0].z > relMinZ || (*polyPtr)->v[1].z > relMinZ || (*polyPtr)->v[2].z > relMinZ || (*polyPtr)->v[3].z > relMinZ) &&
+                                ((*polyPtr)->v[0].z < relMaxZ || (*polyPtr)->v[1].z < relMaxZ || (*polyPtr)->v[2].z < relMaxZ || (*polyPtr)->v[3].z < relMaxZ)) {
+                                outPtr->poly = *polyPtr;
+                                outCount++;
+                                outPtr++;
+                            }
+                        }
+                        polyPtr++;
+                        polyCount--;
+                    }
+                } else {
+                    polyPtr = (TerPoly **)(scanPtr + 1) + scanPtr->hdr.count;
+                }
+            }
+        } else {
+            relMinX = minX - item->pos.x;
+            relMaxX = maxX - item->pos.x;
+            relMinY = minY - item->pos.y;
+            relMinZ = minZ - item->pos.z;
+            relMaxY = maxY - item->pos.y;
+            relMaxZ = maxZ - item->pos.z;
+
+            if (item->min.x <= maxX && item->min.y <= maxY && item->min.z <= maxZ &&
+                item->max.x >= minX && item->max.y > minY && item->max.z > minZ) {
+                int polyCount = scanPtr->hdr.count;
+
+                polyPtr = (TerPoly **)(scanPtr + 1);
+                while (polyCount > 0) {
+                    poly = *polyPtr;
+                    if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                        poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                        poly->minY <= relMaxY && poly->maxY > relMinY &&
+                        outPtr < outEnd &&
+                        (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                        outPtr->poly = poly;
+                        outCount++;
+                        outPtr++;
+                    }
+                    polyPtr++;
+                    polyCount--;
+                }
+            } else {
+                polyPtr = (TerPoly **)(scanPtr + 1) + scanPtr->hdr.count;
+            }
+        }
+
+        scanPtr = (TerScanSlot *)polyPtr;
+        if (outCount != 0) {
+            outHdr->hdr.count = outCount;
+            outHdr->hdr.itemIdx = itemIdx;
+            outCount = 0;
+            outHdr = outPtr;
+            outPtr = outHdr + 1;
+        }
+    }
+
+    scanPtr++;
+    outHdr->hdr.count = 0;
+    outHdr->hdr.itemIdx = 0;
+    outPtr = outHdr + 1;
+    maxZ += 0.02f;
+    minX -= 0.02f;
+    minZ -= 0.02f;
+    maxX += 0.02f;
+
+    while (scanPtr->val > 0) {
+        NUVEC *pt = scanPtr->vec;
+
+        if (((pt[0].x >= minX && pt[1].x <= maxX) ||
+             (pt[1].x >= minX && pt[0].x <= maxX)) &&
+            ((pt[0].z >= minZ && pt[1].z <= maxZ) ||
+             (pt[1].z >= minZ && pt[0].z <= maxZ))) {
+            outPtr->vec = pt;
+            outPtr++;
+        }
+        scanPtr++;
+    }
+
+    outHdr = outPtr;
+    outHdr->hdr.count = 0;
+    outHdr->hdr.itemIdx = 0;
+    TempStackPtr = outHdr + 1;
+    return start;
+}
+
+/* Allocates scratch TerInfo state and builds a TempStack terrain scan handle for pos along move
+ * with radius, delegating to NewScanHandelFull when scan is NULL or NewScanHandelSubset otherwise
+ * (float/int parameter order is a guess). */
+TerScanSlot *NewScanHandel(NUVEC *pos, NUVEC *move, float radius, int scanPlats, TerScanSlot *scan) {
+    TerScanSlot *ret;
+
+    if (CurTerr == NULL) {
+        return NULL;
+    }
+
+    TerrPlatDis = -1;
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->radiusSqr = radius * radius;
+    TerI->invRadius = 1.0f / radius;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->sphereYOffScale = 1.0f;
+    TerI->yOffset = radius;
+    TerI->startPos.x = TerI->pos.x = pos->x;
+    TerI->startPos.y = TerI->pos.y = pos->y;
+    TerI->startPos.z = TerI->pos.z = pos->z;
+    TerI->startMove = TerI->move = *move;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+
+    if (scan == NULL) {
+        ret = NewScanHandelFull(pos, move, radius, scanPlats, 0xff);
+    } else {
+        ret = NewScanHandelSubset(scan, pos, move, radius, 0xff);
+    }
+
+    NuScratchRelease();
+    return ret;
+}
+
+/* Filters a pre-scanned terrain handle (polygons and wall splines) against the swept bounds
+ * in TerI and extra mask, filling TerI->scanBuf and WallSplList, then resets TerrPlatDis. */
+void ScanTerrainHandel(int mask, TerScanSlot *scan) {
+    TerScanSlot *outEnd;
+    TerScanSlot *outHdr;
+    TerScanSlot *outPtr;
+    TerScanSlot *scanPtr;
+    float range;
+    float maxX;
+    float minX;
+    float maxY;
+    float minY;
+    float maxZ;
+    float minZ;
+    float relMaxX;
+    float relMinX;
+    float relMaxY;
+    float relMinY;
+    float relMaxZ;
+    float relMinZ;
+    int outCount;
+    TerItem *item;
+    TerPoly *poly;
+
+    if (scan == NULL) {
+        return;
+    }
+
+    platinrange = 0;
+    TerI->field86 = -1;
+    outEnd = &TerI->scanBuf[509];
+    outHdr = &TerI->scanBuf[0];
+    outPtr = &TerI->scanBuf[1];
+
+    if (TerI->scanMode != 1) {
+        range = TerI->move.x * TerI->move.x +
+                TerI->move.y * TerI->move.y +
+                TerI->move.z * TerI->move.z;
+        range += TerI->radiusSqr + 0.02f;
+        maxX = TerI->pos.x + range;
+        minX = TerI->pos.x - range;
+        maxY = TerI->pos.y + range * TerI->sphereYOffScale;
+        minY = TerI->pos.y - range * TerI->sphereYOffScale;
+        maxZ = TerI->pos.z + range;
+        minZ = TerI->pos.z - range;
+        range += 1.0f;
+    } else {
+        if (TerI->move.x > 0.0f) {
+            minX = TerI->pos.x - 0.02f - TerI->yOffset;
+            maxX = TerI->pos.x + TerI->move.x + 0.02f + TerI->yOffset;
+        } else {
+            maxX = TerI->pos.x + 0.02f + TerI->yOffset;
+            minX = TerI->pos.x + TerI->move.x - 0.02f - TerI->yOffset;
+        }
+
+        if (TerI->move.y > 0.0f) {
+            minY = TerI->pos.y - 0.02f - TerI->yOffset;
+            maxY = TerI->pos.y + TerI->move.y + 0.02f + TerI->yOffset;
+        } else {
+            maxY = TerI->pos.y + 0.02f + TerI->yOffset;
+            minY = TerI->pos.y + TerI->move.y - 0.02f - TerI->yOffset;
+        }
+
+        if (TerI->move.z > 0.0f) {
+            minZ = TerI->pos.z - 0.02f - TerI->yOffset;
+            maxZ = TerI->pos.z + TerI->move.z + 0.02f + TerI->yOffset;
+        } else {
+            maxZ = TerI->pos.z + 0.02f + TerI->yOffset;
+            minZ = TerI->pos.z + TerI->move.z - 0.02f - TerI->yOffset;
+        }
+
+        range = (minX - maxX) * (minX - maxX) +
+                (minY - maxY) * (minY - maxY) +
+                (minZ - maxZ) * (minZ - maxZ);
+        range += 1.02f;
+    }
+
+    scanPtr = scan;
+    outCount = 0;
+
+    while (scanPtr->hdr.count > 0) {
+        short count = scanPtr->hdr.count;
+        int itemIdx = scanPtr->hdr.itemIdx;
+
+        scanPtr++;
+        item = &CurTerr->items[itemIdx];
+
+        if (item->type == TER_ITEM_PLATFORM && CurTerr->platforms[item->instId].mtx != NULL) {
+            if (CurTerr->platforms[item->instId].mtx->_30 > CurTerr->platforms[item->instId].oldMtx._30) {
+                relMaxX = maxX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+                relMinX = minX - item->pos.x;
+            } else {
+                relMaxX = maxX - item->pos.x;
+                relMinX = minX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+            }
+            if (CurTerr->platforms[item->instId].mtx->_31 > CurTerr->platforms[item->instId].oldMtx._31) {
+                relMaxY = maxY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+                relMinY = minY - item->pos.y;
+            } else {
+                relMaxY = maxY - item->pos.y;
+                relMinY = minY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+            }
+            if (CurTerr->platforms[item->instId].mtx->_32 > CurTerr->platforms[item->instId].oldMtx._32) {
+                relMaxZ = maxZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+                relMinZ = minZ - item->pos.z;
+            } else {
+                relMaxZ = maxZ - item->pos.z;
+                relMinZ = minZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+            }
+
+            if (item->instId != TerrPlatDis) {
+                if (!CurTerr->platforms[item->instId].flag0) {
+                    if (item->min.x <= relMaxX && item->min.y <= relMaxY && item->min.z <= relMaxZ &&
+                        item->max.x >= relMinX && item->max.y > relMinY && item->max.z > relMinZ) {
+                        while (count > 0) {
+                            poly = scanPtr->poly;
+                            if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                                poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                                poly->minY <= relMaxY && poly->maxY > relMinY &&
+                                outPtr < outEnd &&
+                                (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                                outPtr->poly = poly;
+                                outCount++;
+                                outPtr++;
+                            }
+                            scanPtr++;
+                            count--;
+                        }
+                    } else {
+                        scanPtr += count;
+                    }
+                } else {
+                    float dx = (maxX + minX) * 0.5f - item->pos.x;
+                    float dy = ((maxY + minY) * 0.5f - item->pos.y) * TerI->sphereYScale;
+                    float dz = (maxZ + minZ) * 0.5f - item->pos.z;
+                    float distSqr = dx * dx + dy * dy + dz * dz;
+
+                    if (distSqr < item->radiusSqr + range) {
+                        while (count > 0) {
+                            if (outPtr < outEnd &&
+                                (scanPtr->poly->extra == 0 || (scanPtr->poly->extra & mask) != 0)) {
+                                if ((scanPtr->poly->v[0].x > relMinX || scanPtr->poly->v[1].x > relMinX || scanPtr->poly->v[2].x > relMinX || scanPtr->poly->v[3].x > relMinX) &&
+                                    (scanPtr->poly->v[0].x < relMaxX || scanPtr->poly->v[1].x < relMaxX || scanPtr->poly->v[2].x < relMaxX || scanPtr->poly->v[3].x < relMaxX) &&
+                                    (scanPtr->poly->v[0].z > relMinZ || scanPtr->poly->v[1].z > relMinZ || scanPtr->poly->v[2].z > relMinZ || scanPtr->poly->v[3].z > relMinZ) &&
+                                    (scanPtr->poly->v[0].z < relMaxZ || scanPtr->poly->v[1].z < relMaxZ || scanPtr->poly->v[2].z < relMaxZ || scanPtr->poly->v[3].z < relMaxZ)) {
+                                    outPtr->poly = scanPtr->poly;
+                                    outCount++;
+                                    outPtr++;
+                                }
+                            }
+                            scanPtr++;
+                            count--;
+                        }
+                    } else {
+                        scanPtr += count;
+                    }
+                }
+            } else {
+                scanPtr += count;
+            }
+        } else {
+            if (item->min.x <= maxX && item->min.y <= maxY && item->min.z <= maxZ &&
+                item->max.x >= minX && item->max.y > minY && item->max.z > minZ) {
+                relMinZ = minZ - item->pos.z;
+                relMinX = minX - item->pos.x;
+                relMinY = minY - item->pos.y;
+                relMaxX = maxX - item->pos.x;
+                relMaxY = maxY - item->pos.y;
+                relMaxZ = maxZ - item->pos.z;
+                while (count > 0) {
+                    poly = scanPtr->poly;
+                    if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                        poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                        poly->minY <= relMaxY && poly->maxY > relMinY &&
+                        outPtr < outEnd &&
+                        (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                        outPtr->poly = poly;
+                        outCount++;
+                        outPtr++;
+                    }
+                    scanPtr++;
+                    count--;
+                }
+            } else {
+                scanPtr += count;
+            }
+        }
+
+        if (outCount != 0) {
+            outHdr->hdr.count = outCount;
+            outHdr->hdr.itemIdx = itemIdx;
+            outCount = 0;
+            outHdr = outPtr;
+            outPtr = outHdr + 1;
+        }
+    }
+
+    WallSplCount = 0;
+    scanPtr++;
+    outHdr->hdr.itemIdx = 0;
+    outHdr->hdr.count = 0;
+    maxZ += 0.02f;
+    minX -= 0.02f;
+    minZ -= 0.02f;
+    maxX += 0.02f;
+
+    while (scanPtr->vec != NULL) {
+        if (((scanPtr->vec[0].x >= minX && scanPtr->vec[1].x <= maxX) ||
+             (scanPtr->vec[1].x >= minX && scanPtr->vec[0].x <= maxX)) &&
+            ((scanPtr->vec[0].z >= minZ && scanPtr->vec[1].z <= maxZ) ||
+             (scanPtr->vec[1].z >= minZ && scanPtr->vec[0].z <= maxZ))) {
+            if (WallSplCount < 64) {
+                WallSplList[WallSplCount++] = scanPtr->vec[0];
+                WallSplList[WallSplCount++] = scanPtr->vec[1];
+            }
+        }
+        scanPtr++;
+    }
+
+    TerrPlatDis = -1;
+}
+
+/* Casts a sphere of radius along ray from start against a pre-scanned terrain handle scan
+ * filtered by mask with caller-specified hitTimeBias/planeBias tolerances, shortening ray and
+ * recording ShadNorm and TerrPoly on impact (float/int parameter order is a guess). */
+int NewRayCastSetHandel(NUVEC *start, NUVEC *ray, float radius, TerScanSlot *scan, int mask,
+                        float hitTimeBias, float planeBias) {
+    if (CurTerr == NULL) {
+        return 0;
+    }
+    if (scan == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerrOverRideScan = NULL;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = hitTimeBias;
+    TerI->planeBias = planeBias;
+
+    ScanTerrainHandel(mask, scan);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+        TerrPoly = TerI->hitPoly;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Sweeps a sphere of radius back along -dir toward pos against the last hit polygon
+ * (TerrPoly / TerrPolyObj), writing the backed-off impact position into outPos and
+ * returning TerI->hitType (float/int parameter order is a guess). */
+int TerrainTrackBack(NUVEC *pos, NUVEC *dir, float radius, NUVEC *outPos, float hitTimeBias) {
+    if (CurTerr == NULL || TerrPolyObj == -1) {
+        return 0;
+    }
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->radiusSqr = radius * radius;
+    TerI->invRadius = 1.0f / radius;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->sphereYOffScale = 1.0f;
+    TerI->yOffset = radius;
+    TerI->pos.x = pos->x + dir->x * (radius + 0.5f);
+    TerI->pos.y = pos->y + dir->y * (radius + 0.5f);
+    TerI->pos.z = pos->z + dir->z * (radius + 0.5f);
+    TerI->move.x = -dir->x * (radius + 0.8f);
+    TerI->move.y = -dir->y * (radius + 0.8f);
+    TerI->move.z = -dir->z * (radius + 0.8f);
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+
+    DerotateMovementVector();
+    HitTerrPoly(TerrPoly, TerrPolyObj);
+
+    switch (TerI->hitType) {
+    case 0:
+        break;
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+        TerI->hitTime -= hitTimeBias;
+        if (TerI->hitTime < 0.0f) {
+            TerI->hitTime = 0.0f;
+        }
+        outPos->x = TerI->pos.x + TerI->move.x * TerI->hitTime;
+        outPos->y = TerI->pos.y + TerI->move.y * TerI->hitTime;
+        outPos->z = TerI->pos.z + TerI->move.z * TerI->hitTime;
+        break;
+    case 0x11:
+    case 0x12:
+    case 0x13:
+    case 0x14:
+        outPos->x = TerI->pos.x;
+        outPos->y = TerI->pos.y;
+        outPos->z = TerI->pos.z;
+        break;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Scans a single platform terrain item at CurTerr->items[itemIdx] against the swept bounds in
+ * TerI and extra mask, filling TerI->scanBuf (transforming and Y-scaling into ScaleTerrain as
+ * needed) and terminating the scan buffer. */
+void ScanTerrainPlatform(int itemIdx, int mask) {
+    NUVEC4 *v;
+    int outCount;
+    TerScanSlot *outEnd;
+    TerScanSlot *outHdr;
+    TerScanSlot *outPtr;
+    int scaleIdx;
+    int polyCount;
+    float range;
+    float maxX;
+    float minX;
+    float maxY;
+    float minY;
+    float maxZ;
+    float minZ;
+    float relMaxX;
+    float relMinX;
+    float relMaxY;
+    float relMinY;
+    float relMaxZ;
+    float relMinZ;
+    TerItem *item;
+    TerGroup *group;
+    TerPoly *poly;
+
+    /* Reserve one aligned NUVEC4 before v so v[-1] holds norm[0] adjacent to v[0..2]. */
+    v = (NUVEC4 *)NU_ALIGN16((unsigned int)NuScratchAlloc32(0xd0) + sizeof(NUVEC4));
+    ScaleTerrain = ScaleTerrainT1;
+    platinrange = 0;
+    TerI->field86 = -1;
+    outEnd = &TerI->scanBuf[509];
+    scaleIdx = 0;
+    outHdr = &TerI->scanBuf[0];
+    outPtr = &TerI->scanBuf[1];
+    outCount = 0;
+
+    if (TerI->scanMode != 1) {
+        range = TerI->move.x * TerI->move.x +
+                TerI->move.y * TerI->move.y +
+                TerI->move.z * TerI->move.z;
+        range += TerI->radiusSqr + 0.02f;
+        maxX = TerI->pos.x + range;
+        minX = TerI->pos.x - range;
+        maxY = TerI->pos.y + range * TerI->sphereYOffScale;
+        minY = TerI->pos.y - range * TerI->sphereYOffScale;
+        maxZ = TerI->pos.z + range;
+        minZ = TerI->pos.z - range;
+        range += 1.0f;
+    } else {
+        if (TerI->move.x > 0.0f) {
+            minX = TerI->pos.x - 0.02f - TerI->yOffset;
+            maxX = TerI->pos.x + TerI->move.x + 0.02f + TerI->yOffset;
+        } else {
+            maxX = TerI->pos.x + 0.02f + TerI->yOffset;
+            minX = TerI->pos.x + TerI->move.x - 0.02f - TerI->yOffset;
+        }
+
+        if (TerI->move.y > 0.0f) {
+            minY = TerI->pos.y - 0.02f - TerI->yOffset;
+            maxY = TerI->pos.y + TerI->move.y + 0.02f + TerI->yOffset;
+        } else {
+            maxY = TerI->pos.y + 0.02f + TerI->yOffset;
+            minY = TerI->pos.y + TerI->move.y - 0.02f - TerI->yOffset;
+        }
+
+        if (TerI->move.z > 0.0f) {
+            minZ = TerI->pos.z - 0.02f - TerI->yOffset;
+            maxZ = TerI->pos.z + TerI->move.z + 0.02f + TerI->yOffset;
+        } else {
+            maxZ = TerI->pos.z + 0.02f + TerI->yOffset;
+            minZ = TerI->pos.z + TerI->move.z - 0.02f - TerI->yOffset;
+        }
+
+        range = (minX - maxX) * (minX - maxX) +
+                (minY - maxY) * (minY - maxY) +
+                (minZ - maxZ) * (minZ - maxZ);
+        range += TerI->yOffset + 1.02f;
+    }
+
+    TerI->platScanStart = outHdr;
+    minX -= 0.05f;
+    maxX += 0.05f;
+    minY -= 0.05f;
+    maxY += 0.05f;
+    minZ -= 0.05f;
+    maxZ += 0.05f;
+
+    item = &CurTerr->items[itemIdx];
+
+    if (CurTerr->platforms[item->instId].mtx != NULL) {
+        if (CurTerr->platforms[item->instId].mtx->_30 > CurTerr->platforms[item->instId].oldMtx._30) {
+            relMinX = minX - item->pos.x;
+            relMaxX = maxX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+        } else {
+            relMaxX = maxX - item->pos.x;
+            relMinX = minX + (CurTerr->platforms[item->instId].mtx->_30 - CurTerr->platforms[item->instId].oldMtx._30) * 1.5f - item->pos.x;
+        }
+        if (CurTerr->platforms[item->instId].mtx->_31 > CurTerr->platforms[item->instId].oldMtx._31) {
+            relMinY = minY - item->pos.y;
+            relMaxY = maxY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+        } else {
+            relMaxY = maxY - item->pos.y;
+            relMinY = minY + (CurTerr->platforms[item->instId].mtx->_31 - CurTerr->platforms[item->instId].oldMtx._31) * 1.5f - item->pos.y;
+        }
+        if (CurTerr->platforms[item->instId].mtx->_32 > CurTerr->platforms[item->instId].oldMtx._32) {
+            relMinZ = minZ - item->pos.z;
+            relMaxZ = maxZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+        } else {
+            relMaxZ = maxZ - item->pos.z;
+            relMinZ = minZ + (CurTerr->platforms[item->instId].mtx->_32 - CurTerr->platforms[item->instId].oldMtx._32) * 1.5f - item->pos.z;
+        }
+    } else {
+        relMaxX = maxX - item->pos.x;
+        relMinX = minX - item->pos.x;
+        relMaxY = maxY - item->pos.y;
+        relMinY = minY - item->pos.y;
+        relMaxZ = maxZ - item->pos.z;
+        relMinZ = minZ - item->pos.z;
+    }
+
+    if (CurTerr->platforms[item->instId].flag0) {
+        float dx = (maxX + minX) * 0.5f - item->pos.x;
+        float dy = ((maxY + minY) * 0.5f - item->pos.y) * TerI->sphereYScale;
+        float dz = (maxZ + minZ) * 0.5f - item->pos.z;
+
+        /* Original code reuses relMinX for the squared center distance here. */
+        relMinX = dx * dx + dy * dy + dz * dz;
+
+        if (item->type != TER_ITEM_NONE && relMinX < item->radiusSqr + range) {
+            group = (TerGroup *)item->data;
+
+            while (group->id >= 0) {
+                polyCount = group->numPolys;
+                poly = (TerPoly *)(group + 1);
+
+                while (polyCount > 0) {
+                    platinrange = 1;
+                    if (outPtr < outEnd && (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                        v[-1].x = poly->norm[0].x;
+                        v[-1].y = poly->norm[0].y;
+                        v[-1].z = poly->norm[0].z;
+                        v[-1].w = 0.0f;
+
+                        v[0].x = poly->v[0].x;
+                        v[0].y = poly->v[0].y;
+                        v[0].z = poly->v[0].z;
+                        v[0].w = 0.0f;
+
+                        v[1].x = poly->v[1].x;
+                        v[1].y = poly->v[1].y;
+                        v[1].z = poly->v[1].z;
+                        v[1].w = 0.0f;
+
+                        v[2].x = poly->v[2].x;
+                        v[2].y = poly->v[2].y;
+                        v[2].z = poly->v[2].z;
+                        v[2].w = 0.0f;
+
+                        NuVec4MtxTransformVU0x4(&v[-1], &v[-1], CurTerr->platforms[item->instId].mtx);
+
+                        if (poly->norm[1].y < 65535.0f) {
+                            v[3].x = poly->v[3].x;
+                            v[3].y = poly->v[3].y;
+                            v[3].z = poly->v[3].z;
+                            v[3].w = 0.0f;
+
+                            v[4].x = poly->norm[1].x;
+                            v[4].y = poly->norm[1].y;
+                            v[4].z = poly->norm[1].z;
+                            v[4].w = 0.0f;
+
+                            NuVec4MtxTransformVU0x2(&v[3], &v[3], CurTerr->platforms[item->instId].mtx);
+                        } else {
+                            v[3] = v[2];
+                        }
+
+                        if ((v[0].x > relMinX || v[1].x > relMinX || v[2].x > relMinX || v[3].x > relMinX) &&
+                            (v[0].x < relMaxX || v[1].x < relMaxX || v[2].x < relMaxX || v[3].x < relMaxX) &&
+                            (v[0].z > relMinZ || v[1].z > relMinZ || v[2].z > relMinZ || v[3].z > relMinZ) &&
+                            (v[0].z < relMaxZ || v[1].z < relMaxZ || v[2].z < relMaxZ || v[3].z < relMaxZ)) {
+                            float invLen;
+
+                            *(int *)&ScaleTerrain[scaleIdx].surface = *(int *)&poly->surface;
+
+                            ScaleTerrain[scaleIdx].v[0].x = v[0].x;
+                            ScaleTerrain[scaleIdx].v[0].z = v[0].z;
+                            ScaleTerrain[scaleIdx].v[0].y = (v[0].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                            ScaleTerrain[scaleIdx].v[1].x = v[1].x;
+                            ScaleTerrain[scaleIdx].v[1].z = v[1].z;
+                            ScaleTerrain[scaleIdx].v[1].y = (v[1].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                            ScaleTerrain[scaleIdx].v[2].x = v[2].x;
+                            ScaleTerrain[scaleIdx].v[2].z = v[2].z;
+                            ScaleTerrain[scaleIdx].v[2].y = (v[2].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                            if (poly->norm[1].y < 65535.0f) {
+                                ScaleTerrain[scaleIdx].v[3].x = v[3].x;
+                                ScaleTerrain[scaleIdx].v[3].z = v[3].z;
+                                ScaleTerrain[scaleIdx].v[3].y = (v[3].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                                invLen = 1.0f / NuFsqrt(v[4].x * v[4].x +
+                                                        v[4].y * v[4].y * TerI->sphereYScaleSqr +
+                                                        v[4].z * v[4].z);
+                                ScaleTerrain[scaleIdx].norm[1].x = v[4].x * invLen;
+                                ScaleTerrain[scaleIdx].norm[1].y = v[4].y * TerI->sphereYOffScale * invLen;
+                                ScaleTerrain[scaleIdx].norm[1].z = v[4].z * invLen;
+                            } else {
+                                ScaleTerrain[scaleIdx].norm[1].y = 65536.0f;
+                            }
+
+                            invLen = 1.0f / NuFsqrt(v[-1].x * v[-1].x +
+                                                    v[-1].y * v[-1].y * TerI->sphereYScaleSqr +
+                                                    v[-1].z * v[-1].z);
+                            ScaleTerrain[scaleIdx].norm[0].x = v[-1].x * invLen;
+                            outPtr->poly = &ScaleTerrain[scaleIdx];
+                            outPtr++;
+                            ScaleTerrain[scaleIdx].norm[0].y = v[-1].y * TerI->sphereYOffScale * invLen;
+                            ScaleTerrain[scaleIdx].norm[0].z = v[-1].z * invLen;
+                            outCount++;
+                            scaleIdx++;
+                        }
+                    }
+                    poly++;
+                    polyCount--;
+                }
+                group = (TerGroup *)poly;
+            }
+
+            if (outCount != 0) {
+                outHdr->hdr.count = outCount;
+                outHdr->hdr.itemIdx = itemIdx;
+                outHdr = outPtr;
+            }
+        }
+    } else {
+        if (item->min.x <= relMaxX && item->min.y <= relMaxY && item->min.z <= relMaxZ &&
+            item->max.x >= relMinX && item->max.y > relMinY && item->max.z > relMinZ &&
+            item->type != TER_ITEM_NONE) {
+            group = (TerGroup *)item->data;
+
+            while (group->id >= 0) {
+                polyCount = group->numPolys;
+                poly = (TerPoly *)(group + 1);
+
+                if (group->minX <= relMaxX && group->maxX > relMinX &&
+                    group->minZ <= relMaxZ && group->maxZ > relMinZ) {
+                    while (polyCount > 0) {
+                        if (poly->minX <= relMaxX && poly->maxX > relMinX &&
+                            poly->minZ <= relMaxZ && poly->maxZ > relMinZ &&
+                            poly->minY <= relMaxY && poly->maxY > relMinY) {
+                            platinrange = 1;
+                            if (outPtr < outEnd && (poly->extra == 0 || (poly->extra & mask) != 0)) {
+                                if (TerI->sphereYOffScale == 1.0f) {
+                                    outPtr->poly = poly;
+                                    outPtr++;
+                                    outCount++;
+                                } else {
+                                    float invLen;
+
+                                    *(int *)&ScaleTerrain[scaleIdx].surface = *(int *)&poly->surface;
+
+                                    ScaleTerrain[scaleIdx].v[0].x = poly->v[0].x;
+                                    ScaleTerrain[scaleIdx].v[0].z = poly->v[0].z;
+                                    ScaleTerrain[scaleIdx].v[0].y = (poly->v[0].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                                    ScaleTerrain[scaleIdx].v[1].x = poly->v[1].x;
+                                    ScaleTerrain[scaleIdx].v[1].z = poly->v[1].z;
+                                    ScaleTerrain[scaleIdx].v[1].y = (poly->v[1].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                                    ScaleTerrain[scaleIdx].v[2].x = poly->v[2].x;
+                                    ScaleTerrain[scaleIdx].v[2].z = poly->v[2].z;
+                                    ScaleTerrain[scaleIdx].v[2].y = (poly->v[2].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                                    if (poly->norm[1].y < 65535.0f) {
+                                        ScaleTerrain[scaleIdx].v[3].x = poly->v[3].x;
+                                        ScaleTerrain[scaleIdx].v[3].z = poly->v[3].z;
+                                        ScaleTerrain[scaleIdx].v[3].y = (poly->v[3].y + item->pos.y) * TerI->sphereYScale - item->pos.y;
+
+                                        invLen = 1.0f / NuFsqrt(poly->norm[1].x * poly->norm[1].x +
+                                                                poly->norm[1].y * poly->norm[1].y * TerI->sphereYScaleSqr +
+                                                                poly->norm[1].z * poly->norm[1].z);
+                                        ScaleTerrain[scaleIdx].norm[1].x = poly->norm[1].x * invLen;
+                                        ScaleTerrain[scaleIdx].norm[1].y = poly->norm[1].y * TerI->sphereYOffScale * invLen;
+                                        ScaleTerrain[scaleIdx].norm[1].z = poly->norm[1].z * invLen;
+                                    } else {
+                                        ScaleTerrain[scaleIdx].norm[1].y = 65536.0f;
+                                    }
+
+                                    invLen = 1.0f / NuFsqrt(poly->norm[0].x * poly->norm[0].x +
+                                                            poly->norm[0].y * poly->norm[0].y * TerI->sphereYScaleSqr +
+                                                            poly->norm[0].z * poly->norm[0].z);
+                                    ScaleTerrain[scaleIdx].norm[0].x = poly->norm[0].x * invLen;
+                                    outPtr->poly = &ScaleTerrain[scaleIdx];
+                                    outPtr++;
+                                    ScaleTerrain[scaleIdx].norm[0].y = poly->norm[0].y * TerI->sphereYOffScale * invLen;
+                                    ScaleTerrain[scaleIdx].norm[0].z = poly->norm[0].z * invLen;
+                                    outCount++;
+                                    scaleIdx++;
+                                }
+                            }
+                        }
+                        poly++;
+                        polyCount--;
+                    }
+                    group = (TerGroup *)poly;
+                } else {
+                    group = (TerGroup *)(poly + polyCount);
+                }
+            }
+
+            if (outCount != 0) {
+                outHdr->hdr.count = outCount;
+                outHdr->hdr.itemIdx = itemIdx;
+                outHdr = outPtr;
+            }
+        }
+    }
+
+    NuScratchRelease();
+    outHdr->hdr.count = 0;
+    outHdr->hdr.itemIdx = 0;
+}
+
+/* Casts a sphere of radius along ray from start against a single platform platIdx filtered by
+ * mask with hitTimeBias, shortening ray and recording ShadNorm on impact (float/int parameter order is a guess). */
+int NewRayCastPlatForm(NUVEC *start, NUVEC *ray, float radius, int platIdx, int mask, float hitTimeBias) {
+    if (CurTerr == NULL) {
+        return 0;
+    }
+
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = radius;
+    TerI->invRadius = 1.0f / TerI->yOffset;
+    TerI->radiusSqr = TerI->yOffset * TerI->yOffset;
+    TerrOverRideScan = NULL;
+    TerI->startPos.x = TerI->pos.x = start->x;
+    TerI->startPos.y = TerI->pos.y = start->y;
+    TerI->startPos.z = TerI->pos.z = start->z;
+    TerI->startMove = TerI->move = *ray;
+    TerI->field32 = -1;
+    TerI->trackId = NULL;
+    TerI->scanMode = 1;
+    TerI->hitTimeBias = hitTimeBias;
+    TerI->planeBias = 0.0f;
+
+    ScanTerrainPlatform(CurTerr->platforms[platIdx].terrIdx, mask);
+    DerotateMovementVector();
+    HitTerrain();
+
+    if (TerI->hitType != 0) {
+        RayImpact(ray);
+        TerrainImpactNorm();
+        ShadNorm = TerI->hitNorm;
+    }
+
+    NuScratchRelease();
+    return TerI->hitType;
+}
+
+/* Scans terrain around the current global_camera position into scratch TerI->scanBuf for
+ * debug display (such as a subsequent DrawHitTerrain call). */
+void TerrShowCamTerr(void) {
+    plathitid = -1;
+    TerrPolyObj = -1;
+    TerrPoly = NULL;
+    PlatCrush = 0;
+    terrhitflags = 0;
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    TerI->sphereYOffScale = 1.0f;
+    TerI->sphereYScaleSqr = 1.0f;
+    TerI->sphereYScale = 1.0f;
+    TerI->invSphereYScaleSqr = 1.0f;
+    TerI->yOffset = 0.1f;
+    TerI->invRadius = 1.0f / 0.1f;
+    TerI->radiusSqr = 0.1f * 0.1f;
+    TerI->field32 = 0;
+    TerI->trackId = NULL;
+    TerI->startPos.x = TerI->pos.x = global_camera.mtx._30 - 2.0f;
+    TerI->startPos.y = TerI->pos.y = global_camera.mtx._31 - 2.0f;
+    TerI->startPos.z = TerI->pos.z = global_camera.mtx._32 - 2.0f;
+    TerI->startMove.x = TerI->move.x = 4.0f;
+    TerI->startMove.y = TerI->move.y = 4.0f;
+    TerI->startMove.z = TerI->move.z = 4.0f;
+    TerI->field34 = 0.0f;
+    TerI->scanMode = 0;
+    TerI->hitTimeBias = 0.01f;
+    TerI->planeBias = 0.00001f;
+
+    ScanTerrain(1, 1, 0);
+    NuScratchRelease();
+}
+
+/* Debug-draws all static and platform terrain polygons currently listed in scratch TerI->scanBuf,
+ * skipping any negative-count blocks. */
+void DrawHitTerrain(void) {
+    TerScanSlot *scanPtr;
+
+    if (CurTerr == NULL) {
+        return;
+    }
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    scanPtr = &TerI->scanBuf[0];
+
+nextBlock:
+    while (scanPtr->hdr.count > 0) {
+        int polyCount = scanPtr->hdr.count;
+        TerPoly **polyPtr = (TerPoly **)(scanPtr + 1);
+
+        while (polyCount > 0) {
+            TerPoly *poly = *polyPtr;
+
+            if (CurTerr->items[scanPtr->hdr.itemIdx].type == TER_ITEM_STATIC) {
+                TerrDraw(poly, scanPtr->hdr.itemIdx);
+            } else {
+                TerrDrawPlat(poly, scanPtr->hdr.itemIdx);
+            }
+            polyCount--;
+            polyPtr++;
+        }
+
+        scanPtr = (TerScanSlot *)polyPtr;
+    }
+
+    if (scanPtr->hdr.count < 0) {
+        while (scanPtr->hdr.count < 0) {
+            scanPtr += ABS(scanPtr->hdr.count) + 1;
+        }
+        goto nextBlock;
+    }
+
+    NuScratchRelease();
+}
+
+/* Sets the active terrain runtime pointer CurTerr. */
+void TerrainSetCur(void *terrain) {
+    CurTerr = (TerrainData *)terrain;
+}
+
+/* Returns the active terrain runtime pointer CurTerr. */
+void *TerrainGetCur(void) {
+    return CurTerr;
+}
+
+/* Finds the ground height beneath pos by scanning with mask flags and vertically casting
+ * within maxHeight, returning the resulting height or 2000000.0f if CurTerr is NULL. */
+float NewShadow(NUVEC *pos, float size, float maxHeight, int flags) {
+    NUVEC tmp;
+
+    if (CurTerr == NULL) {
+        return 2000000.0f;
+    }
+
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    tmp = *pos;
+    NewScanRot(&tmp, flags);
+    NewCast(&tmp, maxHeight);
+    NuScratchRelease();
+    return tmp.y;
+}
+
+/* Appends a collision sphere at pos with radius to SphereData if fewer than 16 are registered. */
+void AddCollisionSphere(NUVEC *pos, float radius) {
+    if (curSphereter < 16) {
+        SphereData[curSphereter].pos = *pos;
+        SphereData[curSphereter].radius = radius;
+        curSphereter++;
+    }
+}
+
+/* Copies the pickup terrain item for id into the next pickup instance slot in CurTerr at pos. */
+void AddPickupTerr(int id, NUVEC *pos) {
+    short idx;
+
+    if (CurTerr == NULL) {
+        return;
+    }
+
+    idx = PickupTerr->idMap[id];
+    if (idx != -1 && curPickInst < 128) {
+        CurTerr->items[curPickInst + 2048] = PickupTerr->items[idx];
+        CurTerr->items[curPickInst + 2048].pos = *pos;
+        curPickInst++;
+    }
+}
+
+/* Activates TerrShape for lateral axis freedom, resets TerrShapeAdjCnt to 2, and clamps its
+ * offset along shape->ang against pos via TerrainSideClamp. */
+void NewTerrAxisFreedom(TerrShapeType *shape, NUVEC *pos) {
+    NUVEC dir;
+
+    TerrShape = shape;
+    TerrShapeAdjCnt = 2;
+    dir.y = 0.0f;
+    dir.z = -SIN16(shape->ang);
+    dir.x = COS16(shape->ang);
+    TerrainSideClamp(&dir, pos);
+}
+
+/* Zeroes the lateral offset vector of a TerrShapeType. */
+void NewShapeInit(TerrShapeType *shape) {
+    shape->offset.x = 0.0f;
+    shape->offset.y = 0.0f;
+    shape->offset.z = 0.0f;
+}
+
+/* Returns the crashdata pointer loaded from the terrain file. */
+void *CrashDataPtr(void) {
+    return crashdata;
+}
+
+/* Resets terrain runtime state and clears CurTerr when no terrain file is loaded. */
+void noterraininit(void) {
+    int oldBuffering;
+
+    oldBuffering = nufile_buffering_enabled;
+    nufile_buffering_enabled = 0;
+    terraincnt = 0;
+    curSphereter = 0;
+    platinrange = 0;
+    ShadPoly = NULL;
+    TerI = (TerInfo *)NuScratchAlloc32(sizeof(TerInfo));
+    NuScratchRelease();
+    nufile_buffering_enabled = oldBuffering;
+    CurTerr = NULL;
+    TerrShapeAdjCnt = 0;
+}
+
+/* Returns the surface type of the last hit terrain polygon TerrPoly, or -1 if none. */
+int TerrainInfo(void) {
+    if (TerrPoly != NULL) {
+        return TerrPoly->surface;
+    }
+    return -1;
+}
+
+/* Returns the extra flags byte of the last hit terrain polygon TerrPoly, or -1 if none. */
+int TerrainInfoExtra(void) {
+    if (TerrPoly != NULL) {
+        return TerrPoly->extra;
+    }
+    return -1;
+}
+
+/* Returns the surface type of the last shadow ground polygon ShadPoly, or -1 if none. */
+int ShadowInfo(void) {
+    if (ShadPoly != NULL) {
+        return ShadPoly->surface;
+    }
+    return -1;
+}
+
+/* Returns the surface type of the last shadow ceiling polygon ShadRoofPoly, or -1 if none. */
+int ShadowRoofInfo(void) {
+    if (ShadRoofPoly != NULL) {
+        return ShadRoofPoly->surface;
+    }
+    return -1;
+}
+
+/* Returns the extra flags byte of the last extra-flagged shadow ceiling polygon EShadRoofPoly, or -1 if none. */
+int EShadowRoofInfo(void) {
+    if (EShadRoofPoly != NULL) {
+        return EShadRoofPoly->extra;
+    }
+    return -1;
+}
+
+/* Writes the edge vector v[1] - v[0] of the last shadow ground polygon ShadPoly into dir. */
+void ShadowDir(NUVEC *dir) {
+    if (ShadPoly != NULL) {
+        dir->x = ShadPoly->v[1].x - ShadPoly->v[0].x;
+        dir->y = ShadPoly->v[1].y - ShadPoly->v[0].y;
+        dir->z = ShadPoly->v[1].z - ShadPoly->v[0].z;
+    }
+}
+
+/* Returns the extra flags byte of the last extra-flagged shadow ground polygon EShadPoly, or -1 if none. */
+int EShadowInfo(void) {
+    if (EShadPoly != NULL) {
+        return EShadPoly->extra;
+    }
+    return -1;
+}
+
+/* Returns 1 if an active platform instance exists for instId, or 0 otherwise. */
+int CheckForPlatInst(int instId) {
+    int i;
+    int platIdx;
+
+    platIdx = -1;
+    for (i = 0; i < 180; i++) {
+        if (CurTerr->platforms[i].mtx != NULL && CurTerr->platforms[i].instId == instId) {
+            platIdx = i;
+            break;
+        }
+    }
+    return platIdx != -1;
+}
+
+/* Reassigns a platform instance's terrain geometry, bounds, and bounding radius from a pickup terrain entry. */
+void ReassignPickupInst(int platIdx, int pickupId) {
+    TerItem *dst;
+    TerItem *src;
+
+    if (CurTerr == NULL || platIdx == -1 || PickupTerr->idMap[pickupId] == -1) {
+        return;
+    }
+
+    dst = &CurTerr->items[CurTerr->platforms[platIdx].terrIdx];
+    src = &PickupTerr->items[PickupTerr->idMap[pickupId]];
+    dst->data = src->data;
+    dst->min = src->min;
+    dst->max = src->max;
+    dst->radiusSqr = src->radiusSqr;
+}
+
+/* Returns the platform slot index matching instId, or -1 if instId is -1 or not found. */
+int FindPlatInst(int instId) {
+    int i;
+    int platIdx;
+
+    if (instId == -1) {
+        return -1;
+    }
+
+    platIdx = -1;
+    for (i = 0; i < 180; i++) {
+        if (CurTerr->platforms[i].mtx != NULL && CurTerr->platforms[i].instId == instId) {
+            platIdx = i;
+            break;
+        }
+    }
+    return platIdx;
+}
+
+/* Enables or disables collision on platform platIdx by setting its terrain item type to platform or none. */
+void PlatOnOff(int platIdx, int on) {
+    if (CurTerr == NULL) {
+        return;
+    }
+    if (platIdx >= 0 && platIdx < 180) {
+        if (on) {
+            CurTerr->items[CurTerr->platforms[platIdx].terrIdx].type = TER_ITEM_PLATFORM;
+        } else {
+            CurTerr->items[CurTerr->platforms[platIdx].terrIdx].type = TER_ITEM_NONE;
+        }
+    }
+}
+
+/* Updates the transform matrix pointer of platform platIdx to mtx. */
+void UpdatePlatinst(int platIdx, NUMTX *mtx) {
+    if (platIdx >= 0 && platIdx < 180) {
+        CurTerr->platforms[platIdx].mtx = mtx;
+    }
+}
+
+/* Sets or clears the rotation flag (flag0) on platform platIdx. */
+void PlatInstRotate(int platIdx, int rotate) {
+    if (platIdx >= 0 && platIdx < 180) {
+        CurTerr->platforms[platIdx].flag0 = rotate;
+    }
+}
+
+/* Configures bounce force, spring constant, and damping on platform platIdx,
+ * resetting displacement and velocity when bounce force was previously zero (float/int parameter order is a guess). */
+void PlatInstBounce(int platIdx, float force, float spring, float damping) {
+    if (platIdx >= 0 && platIdx < 180) {
+        if (CurTerr->platforms[platIdx].field54 == 0.0f) {
+            CurTerr->platforms[platIdx].field58 = 0.0f;
+            CurTerr->platforms[platIdx].field5c = 0.0f;
+        }
+        CurTerr->platforms[platIdx].field54 = force;
+        CurTerr->platforms[platIdx].field60 = spring;
+        CurTerr->platforms[platIdx].field64 = damping;
+    }
+}
+
+/* Returns whether platform platIdx was hit (flag1), or 0 if CurTerr is NULL or platIdx is out of range. */
+int PlatInstGetHit(int platIdx) {
+    if (CurTerr == NULL) {
+        return 0;
+    }
+    if (platIdx >= 0 && platIdx < 180) {
+        return CurTerr->platforms[platIdx].flag1;
+    }
+    return 0;
+}
+
+/* Copies the world position of platform platIdx's terrain item into center. */
+void PlatInstCenter(int platIdx, NUVEC *center) {
+    if (CurTerr == NULL) {
+        return;
+    }
+    if (platIdx >= 0 && platIdx < 180) {
+        *center = CurTerr->items[CurTerr->platforms[platIdx].terrIdx].pos;
+    }
+}
+
+/* Outputs the last platform impact normal, surface type, and extra flags if recorded,
+ * resets PlatImpactId to -1, and returns the previous PlatImpactId. */
+int PlatImpactInfo(NUVEC *norm, int *surface, int *extra) {
+    int id;
+
+    if (PlatImpactId != -1) {
+        *norm = PlatImpactNorm;
+        *surface = PlatImpactTer.surface;
+        *extra = PlatImpactTer.extra;
+    }
+    id = PlatImpactId;
+    PlatImpactId = -1;
+    return id;
+}
+
+/* Returns the platform crush state flag PlatCrush. */
+int PlatformCrush(void) {
+    return PlatCrush;
+}
+
+/* Outputs pointers to the previous-frame matrix (oldMtx) and current matrix (mtx) for platform platIdx. */
+void TerrainPlatGetMtx(int platIdx, NUMTX **oldMtx, NUMTX **mtx) {
+    if (platIdx >= 0) {
+        *oldMtx = &CurTerr->platforms[platIdx].oldMtx;
+        *mtx = CurTerr->platforms[platIdx].mtx;
+    }
+}
+
+/* Returns the platform index hit by the last ray cast (plathitid). */
+int TerrainPlatId(void) {
+    return plathitid;
+}
+
+/* Clears all four terrain tracking slots in CurTerr->unk4cd0. */
+void TerrainTrackFlush(void) {
+    int i;
+
+    if (CurTerr != NULL) {
+        for (i = 0; i < 4; i++) {
+            CurTerr->unk4cd0[i].field00 = NULL;
+        }
+    }
+}
+
+/* Resets TempStackPtr to the start of TempScanStack and clears TerrPlatDis. */
+void NewScanInit(void) {
+    TempStackPtr = TempScanStack;
+    TerrPlatDis = -1;
+}
+
+/* Sets the platform index to ignore during ray-cast handle scanning (TerrPlatDis). */
+void NewRaySetDisablePalt(int platIdx) {
+    TerrPlatDis = platIdx;
+}
+
+/* Debug-draws all terrain polygons belonging to platform platIdx via TerrDrawPlat. */
+void DrawPlatform(int platIdx) {
+    if (platIdx >= 0) {
+        TerItem *item = &CurTerr->items[CurTerr->platforms[platIdx].terrIdx];
+
+        if (item->type == TER_ITEM_STATIC || item->type == TER_ITEM_PLATFORM) {
+            TerGroup *group = (TerGroup *)item->data;
+
+            while (group->id >= 0) {
+                int polyCount = group->numPolys;
+                TerPoly *poly = (TerPoly *)(group + 1);
+
+                while (polyCount > 0) {
+                    TerrDrawPlat(poly, CurTerr->platforms[platIdx].terrIdx);
+                    poly++;
+                    polyCount--;
+                }
+                group = (TerGroup *)poly;
+            }
+        }
+    }
+}
+
+/* Sets the wall slope angle override threshold (wallover). */
+void TerrainWallAng(float ang) {
+    wallover = ang;
+}
+
+/* Queues a platform update callback and argument to run in TerrainPlatformNewUpdate (up to 8 entries). */
+void PlatformUpdateCallback(void (*func)(void *), void *arg) {
+    if (PlatCodeCallback < 8) {
+        PlatCallback[PlatCodeCallback].func = func;
+        PlatCallback[PlatCodeCallback].arg = arg;
+        PlatCodeCallback++;
+    }
+}
+
+/* Deflects vector src along surface normal norm into dst with a small 0.0003f outward bias. */
+void FullDeflect(NUVEC *norm, NUVEC *src, NUVEC *dst) {
+    float dot;
+
+    dot = norm->x * -src->x + norm->y * -src->y + norm->z * -src->z;
+    dot += 0.0003f;
+    dst->x = norm->x * dot + src->x;
+    dst->y = norm->y * dot + src->y;
+    dst->z = norm->z * dot + src->z;
+}
+
+/* Reflects vector src across surface normal norm into dst. */
+void FullReflect(NUVEC *norm, NUVEC *src, NUVEC *dst) {
+    float dot;
+
+    dot = norm->x * -src->x + norm->y * -src->y + norm->z * -src->z;
+    dst->x = norm->x * dot * 2.0f + src->x;
+    dst->y = norm->y * dot * 2.0f + src->y;
+    dst->z = norm->z * dot * 2.0f + src->z;
+}
+
+/* Resets the terrain shape adjustment counter TerrShapeAdjCnt to zero. */
+void TerrFlush(void) {
+    TerrShapeAdjCnt = 0;
+}
+
+/* Debug-draws all terrain polygons belonging to terrain item itemIdx via TerrDraw. */
+void DrawMSitu(int itemIdx) {
+    TerItem *item = &CurTerr->items[itemIdx];
+
+    if (item->type == TER_ITEM_STATIC || item->type == TER_ITEM_PLATFORM) {
+        TerGroup *group = (TerGroup *)item->data;
+
+        while (group->id >= 0) {
+            int polyCount = group->numPolys;
+            TerPoly *poly = (TerPoly *)(group + 1);
+
+            while (polyCount > 0) {
+                TerrDraw(poly, itemIdx);
+                poly++;
+                polyCount--;
+            }
+            group = (TerGroup *)poly;
+        }
+    }
+}
+
+/* Returns 1 if 2D point (px, py) lies on the inside half-plane of directed edge (x1, y1)->(x2, y2), else 0. */
+int InsideLineF(float px, float py, float x1, float y1, float x2, float y2) {
+    if ((px - x1) * (y2 - y1) + (py - y1) * (x1 - x2) < 0.0f) {
+        return 0;
+    }
+    return 1;
+}
+
+/* Searches CurTerr->unk4cd0 for a tracking slot matching id and returns it, or NULL if not found. */
+TerUnk18 *ScanTerrId(void *id) {
+    int i;
+
+    if (CurTerr == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < 4; i++) {
+        if (CurTerr->unk4cd0[i].field00 == id) {
+            return &CurTerr->unk4cd0[i];
+        }
+    }
+    return NULL;
+}
+
+/* Returns the first free tracking slot in CurTerr->unk4cd0, or NULL if CurTerr is NULL or all 4 slots are in use. */
+TerUnk18 *AllocTerrId(void) {
+    int i;
+
+    if (CurTerr == NULL) {
+        return NULL;
+    }
+    for (i = 0; i < 4; i++) {
+        if (CurTerr->unk4cd0[i].field00 == NULL) {
+            return &CurTerr->unk4cd0[i];
+        }
+    }
+    return NULL;
+}
+
+/* Computes and returns the 3D cross product of vectors a and b. */
+NUVEC TerCrossProduct(NUVEC *a, NUVEC *b) {
+    NUVEC res;
+
+    res.x = a->y * b->z - a->z * b->y;
+    res.y = a->z * b->x - a->x * b->z;
+    res.z = a->x * b->y - a->y * b->x;
+    return res;
+}
+
+/* Deflects vector src along surface normal norm into dst with a 0.0003f bias, returning 1 if dot > 0 else 0. */
+int FullDeflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst) {
+    float dot;
+
+    dot = norm->x * -src->x + norm->y * -src->y + norm->z * -src->z;
+    dot += 0.0003f;
+    dst->x = norm->x * dot + src->x;
+    dst->y = norm->y * dot + src->y;
+    dst->z = norm->z * dot + src->z;
+    if (dot > 0.0f) {
+        return 1;
+    }
+    return 0;
+}
+
+/* Deflects vector src along surface normal norm into dst and rescales dst toward src's original length. */
+void FullDeflectSize(NUVEC *norm, NUVEC *src, NUVEC *dst) {
+    float dot;
+    float origLen;
+    float newLen;
+
+    dot = norm->x * -src->x + norm->y * -src->y + norm->z * -src->z;
+    origLen = NuFsqrt(src->x * src->x + src->y * src->y + src->z * src->z);
+    dst->x = norm->x * dot + src->x;
+    dst->y = norm->y * dot + src->y;
+    dst->z = norm->z * dot + src->z;
+    newLen = NuFsqrt(dst->x * dst->x + dst->y * dst->y + dst->z * dst->z);
+    if (newLen != 0.0f) {
+        origLen = (origLen * 0.75f) / newLen + 0.25f;
+        dst->x *= origLen;
+        dst->y *= origLen;
+        dst->z *= origLen;
+    }
+}
+
+/* Reflects vector src across surface normal norm into dst and rescales dst to match src's original length. */
+void FullReflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst) {
+    float dot;
+    float origLen;
+    float newLen;
+
+    dot = norm->x * -src->x + norm->y * -src->y + norm->z * -src->z;
+    origLen = NuFsqrt(src->x * src->x + src->y * src->y + src->z * src->z);
+    dst->x = norm->x * dot * 2.0f + src->x;
+    dst->y = norm->y * dot * 2.0f + src->y;
+    dst->z = norm->z * dot * 2.0f + src->z;
+    newLen = NuFsqrt(dst->x * dst->x + dst->y * dst->y + dst->z * dst->z);
+    if (newLen != 0.0f) {
+        origLen /= newLen;
+        dst->x *= origLen;
+        dst->y *= origLen;
+        dst->z *= origLen;
+    }
+}
+
+/* Copies TerI->hitPoly into TerrPolyInfo and updates TerrPoly and TerrPolyObj for polygon hits. */
+void TerrainMoveImpactData(void) {
+    switch (TerI->hitType) {
+    case 0:
+    case 4:
+    case 0x14:
+        break;
+    case 1:
+    case 2:
+    case 3:
+    case 0x11:
+    case 0x12:
+    case 0x13:
+        if (TerI->hitItem != -1) {
+            TerrPolyInfo = *TerI->hitPoly;
+            TerrPoly = &TerrPolyInfo;
+            TerrPolyObj = TerI->hitItem;
+        }
+        break;
+    }
+}
+
+/* Attaches or updates the active CurTrackInfo slot for a platform contact, zeroing vertical move and velocity on new attachment. */
+void PlatformConnect(char *trackId, NUVEC *move, NUVEC *vel, int platIdx) {
+    if (CurTrackInfo != NULL) {
+        CurTrackInfo->field08 = 4;
+        CurTrackInfo->platIdx = platIdx;
+        CurTrackInfo->flags |= 1;
+    } else {
+        CurTrackInfo = AllocTerrId();
+        if (CurTrackInfo != NULL) {
+            move->y = 0.0f;
+            CurTrackInfo->field00 = trackId;
+            CurTrackInfo->flags |= 1;
+            CurTrackInfo->platIdx = platIdx;
+            CurTrackInfo->field08 = 4;
+            vel->y = 0.0f;
+        }
+    }
+}
+
+/* Empty stub called when leaving a platform (guess). */
+void OffPlat(void) {
 }

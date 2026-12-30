@@ -7,11 +7,12 @@
 
 #define GS_TEX_BASE 0x2500
 
-int isCountVblank = 0;
-int vblankCount = 0;
-int isFrameEnd = 0;
-int oddeven = 0;
-int handler_error = 0;
+/* Display state shared with the VBlank and GIF interrupt handlers. */
+volatile int isCountVblank = 0;
+volatile int vblankCount = 0;
+volatile int isFrameEnd = 0;
+volatile int oddeven = 0;
+volatile int handler_error = 0;
 int frd;
 
 /* Clear GS video memory to the given RGB color using a full-VRAM sprite packet.
