@@ -107,7 +107,7 @@ the same static variables. It must also pass the [match] rules (`rules`); until 
 
 <!-- status:figures -->458 of 458 functions matched (100%), 598,008 of 598,008 bytes (100%).
 
-<!-- whole:figures -->With the libraries that the program contains: 3,032 of 3,270 functions (92.72%), 1,398,476 of 1,524,680 bytes (91.72%). [ByteMatch](https://bytematch.dev/Byrgenwerth-Labs/wreckless-usa-decomp) shows these.
+<!-- whole:figures -->With the libraries that the program contains: 3,035 of 3,270 functions (92.81%), 1,399,220 of 1,524,680 bytes (91.77%). [ByteMatch](https://bytematch.dev/Byrgenwerth-Labs/wreckless-usa-decomp) shows these.
 
 <!-- linked:figures -->Linked: 39 of 43 files, 532,676 of 598,008 bytes (89.08%), come out of the linker as they are in the original, with their constants and variables. [`config/linked.csv`](config/linked.csv) says why the others don't yet: a function is open, or variables stand in another order. `python tools/link.py --write` repeats it, after `tools/compare.py`. What this project doesn't have is known to the linker only by its address.
 
@@ -126,7 +126,7 @@ The programs for the vector units, 86,496 bytes, are here: 17 files in [`vu/`](v
 
 **Credit:** about 80 of nu2's functions were finished with C from the decompilation of *LEGO Star Wars: The Video Game*, whose engine descends from nu2. That work is by [TheCloakedCoder](https://github.com/TheCloakedCoder), who agreed to its use here.
 
-More of the program's code is in [`named/`](named), compared by the functions' names alone, because it has no debug info or isn't the studio's: most of nu2, Traveller's Tales' library; and those parts of Sony's libraries, of the C library (newlib) and of GCC's own functions that are solved in one of these projects and have exactly the same instructions here (`named/shared/`). Of its 2,674 functions 2,574 match (800,468 bytes), with everything they refer to; 100 still differ. `python tools/named.py` compiles and compares them, and [`config/named.csv`](config/named.csv) lists each with its state. These are first versions; the names of types, members, parameters and of some files are ours. The map doesn't count them; the figures with the libraries do. newlib and GCC's library are other people's work under their own licences: `named/shared/newlib/COPYING.NEWLIB`, `named/shared/newlib/COPYING.GCC` and the heads of the files.
+More of the program's code is in [`named/`](named), compared by the functions' names alone, because it has no debug info or isn't the studio's: most of nu2, Traveller's Tales' library; and those parts of Sony's libraries, of the C library (newlib) and of GCC's own functions that are solved in one of these projects and have exactly the same instructions here (`named/shared/`). Of its 2,674 functions 2,577 match (801,212 bytes), with everything they refer to; 97 still differ. `python tools/named.py` compiles and compares them, and [`config/named.csv`](config/named.csv) lists each with its state. These are first versions; the names of types, members, parameters and of some files are ours. The map doesn't count them; the figures with the libraries do. newlib and GCC's library are other people's work under their own licences: `named/shared/newlib/COPYING.NEWLIB`, `named/shared/newlib/COPYING.GCC` and the heads of the files.
 
 [`config/left_out.csv`](config/left_out.csv) names every function of it.
 

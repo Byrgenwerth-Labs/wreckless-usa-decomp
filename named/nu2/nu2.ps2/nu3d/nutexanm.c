@@ -578,7 +578,9 @@ void NuTexAnimProgSysInit(void)
     ntal_first = NULL;
     ntal_free = ntalsysbuff;
     xdeflabtabcnt = 0;
-    nta_sig_old = nta_sig_off = nta_sig_on = 0;
+    nta_sig_old = 0;
+    nta_sig_off = 0;
+    nta_sig_on = 0;
 }
 
 /* Forget the loaded program chain. */

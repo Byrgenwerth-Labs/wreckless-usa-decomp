@@ -3796,19 +3796,19 @@ void ScanTerrain(int scanPlats, int mask, int flags2Mask) {
     TerrOverRideScan = NULL;
 }
 
-/* Copies the hit polygon into TerrPolyInfo and records TerrPoly / TerrPolyObj for polygon hits (our inline helper, guess). */
+/* Copies the hit polygon into TerrPolyInfo and records TerrPoly / TerrPolyObj for every hit (our inline helper, guess). */
 static inline void StoreTerrPolyInfo(void) {
     switch (TerI->hitType) {
     case TER_HIT_NONE:
-    case TER_HIT_SPHERE:
-    case TER_HIT_SPHERE | TER_HIT_OVERLAP:
         break;
     case TER_HIT_FACE:
     case TER_HIT_EDGE:
     case TER_HIT_VERTEX:
+    case TER_HIT_SPHERE:
     case TER_HIT_FACE | TER_HIT_OVERLAP:
     case TER_HIT_EDGE | TER_HIT_OVERLAP:
     case TER_HIT_VERTEX | TER_HIT_OVERLAP:
+    case TER_HIT_SPHERE | TER_HIT_OVERLAP:
         if (TerI->hitItem != -1) {
             TerrPolyInfo = *TerI->hitPoly;
             TerrPoly = &TerrPolyInfo;
@@ -6732,8 +6732,6 @@ int TerrainTrackBack(NUVEC *pos, NUVEC *dir, float radius, NUVEC *outPos, float 
     HitTerrPoly(TerrPoly, TerrPolyObj);
 
     switch (TerI->hitType) {
-    case TER_HIT_NONE:
-        break;
     case TER_HIT_FACE:
     case TER_HIT_EDGE:
     case TER_HIT_VERTEX:
@@ -6746,6 +6744,7 @@ int TerrainTrackBack(NUVEC *pos, NUVEC *dir, float radius, NUVEC *outPos, float 
         outPos->y = TerI->pos.y + TerI->move.y * TerI->hitTime;
         outPos->z = TerI->pos.z + TerI->move.z * TerI->hitTime;
         break;
+    case TER_HIT_NONE:
     case TER_HIT_FACE | TER_HIT_OVERLAP:
     case TER_HIT_EDGE | TER_HIT_OVERLAP:
     case TER_HIT_VERTEX | TER_HIT_OVERLAP:
@@ -7719,19 +7718,19 @@ void FullReflectTest(NUVEC *norm, NUVEC *src, NUVEC *dst) {
     }
 }
 
-/* Copies TerI->hitPoly into TerrPolyInfo and updates TerrPoly and TerrPolyObj for polygon hits. */
+/* Copies TerI->hitPoly into TerrPolyInfo and updates TerrPoly and TerrPolyObj for every hit. */
 void TerrainMoveImpactData(void) {
     switch (TerI->hitType) {
     case TER_HIT_NONE:
-    case TER_HIT_SPHERE:
-    case TER_HIT_SPHERE | TER_HIT_OVERLAP:
         break;
     case TER_HIT_FACE:
     case TER_HIT_EDGE:
     case TER_HIT_VERTEX:
+    case TER_HIT_SPHERE:
     case TER_HIT_FACE | TER_HIT_OVERLAP:
     case TER_HIT_EDGE | TER_HIT_OVERLAP:
     case TER_HIT_VERTEX | TER_HIT_OVERLAP:
+    case TER_HIT_SPHERE | TER_HIT_OVERLAP:
         if (TerI->hitItem != -1) {
             TerrPolyInfo = *TerI->hitPoly;
             TerrPoly = &TerrPolyInfo;

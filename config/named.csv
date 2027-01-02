@@ -911,7 +911,7 @@ address,size,name,file,state,right
 0x001F2A68,88,NuTexAnimAddList,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2AC0,148,NuTexAnimRemoveList,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2B58,96,NuTexAnimDestroy,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
-0x001F2BB8,120,NuTexAnimProgSysInit,named/nu2/nu2.ps2/nu3d/nutexanm.c,differs,96.7
+0x001F2BB8,120,NuTexAnimProgSysInit,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2C30,12,NuTexAnimProgRelease,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2C40,80,NuTexAnimProgFind,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2C90,232,NuTexAnimProgCreate,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
@@ -919,7 +919,7 @@ address,size,name,file,state,right
 0x001F2E78,212,NuTexAnimEnvCreate,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2F50,44,NuTexAnimEnvReset,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F2F80,116,NuTexAnimRestart,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
-0x001F2FF8,48,NuTexAnimSetSignals,named/nu2/nu2.ps2/nu3d/nutexanm.c,differs,83.3
+0x001F2FF8,48,NuTexAnimSetSignals,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F3028,68,NuTexAnimProcessList,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F3070,88,NuTexAnimFind,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
 0x001F30C8,364,NuTexAnimCreate,named/nu2/nu2.ps2/nu3d/nutexanm.c,match,
@@ -1167,7 +1167,7 @@ address,size,name,file,state,right
 0x00212E58,360,NewScanHandel,named/nu2/nu2.ps2/gamelib/terrain.c,match,
 0x00212FC0,2576,ScanTerrainHandel,named/nu2/nu2.ps2/gamelib/terrain.c,match,
 0x002139D0,496,NewRayCastSetHandel,named/nu2/nu2.ps2/gamelib/terrain.c,differs,87.9
-0x00213BC0,576,TerrainTrackBack,named/nu2/nu2.ps2/gamelib/terrain.c,differs,99.3
+0x00213BC0,576,TerrainTrackBack,named/nu2/nu2.ps2/gamelib/terrain.c,match,
 0x00213E00,3744,ScanTerrainPlatform,named/nu2/nu2.ps2/gamelib/terrain.c,match,
 0x00214CA0,476,NewRayCastPlatForm,named/nu2/nu2.ps2/gamelib/terrain.c,match,
 0x00214E80,320,TerrShowCamTerr,named/nu2/nu2.ps2/gamelib/terrain.c,match,
